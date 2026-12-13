@@ -17,7 +17,7 @@ draft. Draft assets are visible only to repository users with write access;
 public binary downloads will become available when the release is published.
 
 For use without setting up Qt, VTK, or Visual Studio, open
-[GitHub Releases](https://github.com/janlazer/UKE-OCTview3R/releases) and download
+[GitHub Releases](https://github.com/janlazer/OCTview3R/releases) and download
 `OCTview3R-1.1.1-windows-x64-setup.exe`. The installer includes the required
 runtime libraries and Qt plugins. It installs for the current user, provides a
 Start menu entry and optional desktop shortcut, and supports uninstalling through
@@ -180,8 +180,8 @@ Qt and VTK must use ABI-compatible compiler and runtime settings.
 1. Clone the repository:
 
    ```powershell
-   git clone https://github.com/janlazer/UKE-OCTview3R.git
-   cd UKE-OCTview3R
+   git clone https://github.com/janlazer/OCTview3R.git
+   cd OCTview3R
    ```
 
 2. Configure the dependency paths. The project expects these environment
@@ -198,7 +198,7 @@ Qt and VTK must use ABI-compatible compiler and runtime settings.
    be supplied directly. Do not add both VTK runtime configurations to the
    global `PATH`; the project prepends only the active configuration.
 
-   This follows the `UKE-smartLab` dependency layout:
+   This follows the `smartLab` dependency layout:
 
    - `VTKDIR` contains the VTK 8.2.0 headers.
    - `VTKLIB\Debug` and `VTKLIB\Release` contain the matching import libraries.
@@ -329,7 +329,7 @@ the first archived release.
 For version 1.1.1, the preferred software citation is:
 
 > Hahn, J., Möbes, G., & Ripken, T. (2026). *OCTview3R* (Version 1.1.1)
-> [Computer software]. https://github.com/janlazer/UKE-OCTview3R
+> [Computer software]. https://github.com/janlazer/OCTview3R
 
 Please also cite the associated scientific paper once one has been
 published and added to this section.

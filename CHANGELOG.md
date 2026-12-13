@@ -95,5 +95,5 @@ uses [Semantic Versioning](https://semver.org/).
 
 - Legacy VTK-family example data from the distributed repository.
 
-[1.1.0]: https://github.com/janlazer/UKE-OCTview3R/releases/tag/v1.1.0
-[1.1.1]: https://github.com/janlazer/UKE-OCTview3R/releases/tag/v1.1.1
+[1.1.0]: https://github.com/janlazer/OCTview3R/releases/tag/v1.1.0
+[1.1.1]: https://github.com/janlazer/OCTview3R/releases/tag/v1.1.1

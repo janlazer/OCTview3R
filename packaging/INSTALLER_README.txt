@@ -27,5 +27,5 @@ load your own files. See About for authors, version, and application licensing.
 
 License: GPL-3.0-only. Dependencies retain their own licenses; see LICENSE.txt,
 THIRD_PARTY_NOTICES.md, and licenses/. Source code and release downloads:
-https://github.com/janlazer/UKE-OCTview3R/releases
+https://github.com/janlazer/OCTview3R/releases
 While the repository is private, collaborators need a GitHub invitation.

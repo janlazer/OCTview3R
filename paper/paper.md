@@ -190,7 +190,7 @@ available memory, but processing remains in-memory.
 The current target is Windows x64 with Qt 5.15.2 and VTK 8.2. Portability,
 out-of-core data handling, full scene serialization, and automated image
 comparisons remain limitations. A repository
-[architecture note](https://github.com/janlazer/UKE-OCTview3R/blob/main/docs/architecture.md)
+[architecture note](https://github.com/janlazer/OCTview3R/blob/main/docs/architecture.md)
 documents filter chains, coordinate conventions, and test boundaries in detail.
 
 # Research impact statement

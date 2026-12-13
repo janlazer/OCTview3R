@@ -14,8 +14,8 @@ authors:
     given-names: "Tammo"
     affiliation: "Laser Zentrum Hannover e.V. (LZH)"
 version: "1.1.1"
-repository-code: "https://github.com/janlazer/UKE-OCTview3R"
-url: "https://github.com/janlazer/UKE-OCTview3R"
+repository-code: "https://github.com/janlazer/OCTview3R"
+url: "https://github.com/janlazer/OCTview3R"
 license: "GPL-3.0-only"
 keywords:
   - optical coherence tomography

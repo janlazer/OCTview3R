@@ -28,5 +28,5 @@ research datasets. Read README.md for supported formats and usage details.
 
 License and attribution: LICENSE.txt, AUTHORS.md, THIRD_PARTY_NOTICES.md,
 DARKSTYLE_LICENSE.txt, and licenses/qt-distribution/ (when supplied).
-Source repository: https://github.com/janlazer/UKE-OCTview3R
+Source repository: https://github.com/janlazer/OCTview3R
 Access to a private source repository requires a separate GitHub invitation.

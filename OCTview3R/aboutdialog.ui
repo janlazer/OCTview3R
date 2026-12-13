@@ -539,7 +539,7 @@ QLabel#versionLabel { color: #68d4e4; }</string>
    <item>
     <widget class="QLabel" name="licenseLabel">
      <property name="text">
-      <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p align=&quot;center&quot;&gt;Copyright © Jan Hahn, Giovanno Möbes, Tammo Ripken, and contributors.&lt;br/&gt;Licensed under &lt;a href=&quot;https://github.com/janlazer/UKE-OCTview3R/blob/main/LICENSE&quot;&gt;&lt;span style=&quot; text-decoration: underline; color:#40c7db;&quot;&gt;GNU GPL v3.0 only&lt;/span&gt;&lt;/a&gt;.&lt;br/&gt;This software comes with absolutely no warranty.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+      <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p align=&quot;center&quot;&gt;Copyright © Jan Hahn, Giovanno Möbes, Tammo Ripken, and contributors.&lt;br/&gt;Licensed under &lt;a href=&quot;https://github.com/janlazer/OCTview3R/blob/main/LICENSE&quot;&gt;&lt;span style=&quot; text-decoration: underline; color:#40c7db;&quot;&gt;GNU GPL v3.0 only&lt;/span&gt;&lt;/a&gt;.&lt;br/&gt;This software comes with absolutely no warranty.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
      </property>
      <property name="openExternalLinks">
       <bool>true</bool>
