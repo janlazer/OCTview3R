@@ -3,16 +3,14 @@
 #include "viewerData.h"
 
 #include <vtkActor.h>
-#include <vtkBox.h>
 #include <vtkClipPolyData.h>
+#include <vtkPlane.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkPolyDataNormals.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkTransform.h>
-
-#include <cmath>
 
 void PolyPipeline::update(
 	ImageData& data,
@@ -39,32 +37,41 @@ void PolyPipeline::update(
 	{
 		// Clip the original mesh before its display transform. VOI contains native
 		// floating-point mesh bounds; applying volume voxel rounding here is incorrect.
-		bool rangeIsRestricted = false;
+		// A single implicit box tests only the vertices and can discard a face
+		// spanning the entire crop. Clip each changed half-space in turn so new
+		// edge intersections are available to subsequent planes. VTK connections
+		// retain the chain until the next crop replaces it.
+		vtkSmartPointer<vtkClipPolyData> lastClip;
 		for (int i = 0; i < 6; ++i)
 		{
-			if (std::abs(data.VOI[i] - data.sourceVOI[i]) > 1e-9)
-			{
-				rangeIsRestricted = true;
-				break;
-			}
+			if (data.VOI[i] == data.sourceVOI[i])
+				continue;
+			double normal[3] = {};
+			double origin[3] = {};
+			normal[i / 2] = i % 2 == 0 ? -1.0 : 1.0;
+			origin[i / 2] = data.VOI[i];
+			auto plane = vtkSmartPointer<vtkPlane>::New();
+			plane->SetNormal(normal);
+			plane->SetOrigin(origin);
+			auto clip = vtkSmartPointer<vtkClipPolyData>::New();
+			clip->SetClipFunction(plane);
+			clip->InsideOutOn(); // include points exactly on the boundary
+			if (lastClip)
+				clip->SetInputConnection(lastClip->GetOutputPort());
+			else
+				clip->SetInputData(data.poly);
+			lastClip = clip;
 		}
 
 		const bool hasSurfaces =
 			data.poly->GetNumberOfPolys() > 0 ||
 			data.poly->GetNumberOfStrips() > 0;
-		if (rangeIsRestricted)
+		if (lastClip)
 		{
-			data.polyClipBox->SetBounds(data.VOI);
-			data.polyClipper->SetInputData(data.poly);
-			data.polyClipper->SetClipFunction(data.polyClipBox);
-			data.polyClipper->InsideOutOn();
-			data.polyClipper->GenerateClippedOutputOff();
 			if (hasSurfaces)
-				data.polyNormals->SetInputConnection(
-					data.polyClipper->GetOutputPort());
+				data.polyNormals->SetInputConnection(lastClip->GetOutputPort());
 			else
-				data.polyMapper->SetInputConnection(
-					data.polyClipper->GetOutputPort());
+				data.polyMapper->SetInputConnection(lastClip->GetOutputPort());
 		}
 		else if (hasSurfaces)
 		{

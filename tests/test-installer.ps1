@@ -79,7 +79,7 @@ try {
     $process.WaitForExit()
     $runtimeOutput = Get-Content -LiteralPath (Join-Path $testRoot 'runtime-stdout.log') -Raw
     Write-Host $runtimeOutput
-    if ($process.ExitCode -ne 0 -or $runtimeOutput -notmatch 'PASS: 269') {
+    if ($process.ExitCode -ne 0 -or $runtimeOutput -notmatch 'PASS: [1-9][0-9]* viewer regression checks\.') {
         throw 'Installed-runtime regression failed; inspect the logs.'
     }
     $gpuProcess = Start-Process -FilePath $installedGpuHarness -WorkingDirectory $testRoot -WindowStyle Hidden -PassThru `

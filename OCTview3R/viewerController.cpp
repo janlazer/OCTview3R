@@ -97,6 +97,15 @@ void ViewerController::refresh(
 	finishRefresh(documents, activeDocument, settings);
 }
 
+void ViewerController::refreshPlane(ImageData& owner, const Settings& settings)
+{
+	if (m_shuttingDown)
+		return;
+	owner.planeDirty = true;
+	updateDocument(owner, settings);
+	render();
+}
+
 void ViewerController::refreshDecorations(
 	const DocumentModel& documents,
 	ImageData* activeDocument,

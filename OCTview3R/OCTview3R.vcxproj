@@ -129,6 +129,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="aboutdialog.h" />
+    <ClInclude Include="applicationVersion.h" />
     <ClInclude Include="dataTypes.h" />
     <ClInclude Include="thorlabsOctReader.h" />
     <ClInclude Include="definitions.h" />

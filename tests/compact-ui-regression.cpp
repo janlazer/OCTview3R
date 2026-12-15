@@ -1,6 +1,7 @@
 // Exercise actual Designer forms and settings migration without user preferences.
 #include "../OCTview3R/OCTview3R.h"
 #include "../OCTview3R/aboutdialog.h"
+#include "../OCTview3R/applicationVersion.h"
 #include "../OCTview3R/viewerController.h"
 #include "ui_OCTview3R.h"
 #include "ui_aboutdialog.h"
@@ -358,7 +359,7 @@ int main(int argc, char** argv)
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, output);
     app.setOrganizationName("OCTview3R-ui-regression");
     app.setApplicationName("CompactUiRegression");
-    app.setApplicationVersion("1.1.0");
+    app.setApplicationVersion(OCTVIEW_VERSION_TEXT);
     try {
         designerFormTests(app, output);
         tests(app, output);

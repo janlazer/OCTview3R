@@ -4,6 +4,7 @@
 #include "viewerData.h"
 
 #include <vtkColorTransferFunction.h>
+#include <vtkDataArray.h>
 #include <vtkExtractVOI.h>
 #include <vtkImageAppendComponents.h>
 #include <vtkImageData.h>
@@ -18,6 +19,7 @@
 #include <vtkPiecewiseFunction.h>
 #include <vtkPlane.h>
 #include <vtkPlaneCollection.h>
+#include <vtkPointData.h>
 #include <vtkProperty.h>
 #include <vtkRenderWindowInteractor.h>
 #include <vtkRenderer.h>
@@ -29,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 namespace
@@ -239,6 +242,24 @@ void releaseRgbOutputs(ImageData& data)
 }
 }
 
+std::pair<int, int> VolumePipeline::windowBounds(const ImageData& data)
+{
+	if (!usesRgbRendering(data))
+		return {data.minValue, data.maxValue};
+	// Eight-bit RGB is already display-ready. For higher-depth microscopy
+	// stacks, use one shared gain (e.g. 12-bit data stored as uint16), never
+	// the weighted luminance maximum or separate gains for each component.
+	if (data.image->GetScalarType() == VTK_UNSIGNED_CHAR)
+		return {0, 255};
+	auto* scalars = data.image->GetPointData()->GetScalars();
+	double peak = 1.0;
+	for (int c = 0; c < 3; ++c)
+		peak = std::max(peak, scalars->GetRange(c)[1]);
+	// The integer Window editor needs space for the inclusive width (peak + 1).
+	constexpr double maxPeak = std::numeric_limits<int>::max() - 1.0;
+	return {0, static_cast<int>(std::min(std::ceil(peak), maxPeak))};
+}
+
 void VolumePipeline::update(
 	ImageData& data,
 	const Settings& settings,
@@ -413,12 +434,10 @@ void VolumePipeline::updateImageFilters(ImageData& data) const
 	data.rgbMaskThreshold->SetOutputScalarTypeToUnsignedChar();
 
 	const double windowSpan = data.autoWindow
-		? std::max(1.0, static_cast<double>(data.maxValue) - data.minValue)
+		? windowBounds(data).second
 		: std::max(1.0, static_cast<double>(data.windowWidth) - 1.0);
-	const double center = data.autoWindow
-		? data.minValue + 0.5 * windowSpan
-		: static_cast<double>(data.windowLevel) - 0.5;
-	const double windowLower = center - 0.5 * windowSpan;
+	const double windowLower = data.autoWindow
+		? 0.0 : static_cast<double>(data.windowLevel) - 0.5 - 0.5 * windowSpan;
 	data.rgbWindowLevel->SetInputConnection(
 		data.image->GetNumberOfScalarComponents() == 3
 			? data.extractVOI->GetOutputPort()

@@ -7,8 +7,6 @@
 #include <vtkSmartPointer.h>
 
 class vtkActor;
-class vtkBox;
-class vtkClipPolyData;
 class vtkColorTransferFunction;
 class vtkExtractVOI;
 class vtkImageAppendComponents;
@@ -63,8 +61,6 @@ struct ImageData
 	vtkSmartPointer<vtkPolyDataMapper> polyMapper;
 	vtkSmartPointer<vtkPolyDataNormals> polyNormals;
 	vtkSmartPointer<vtkActor> polyActor;
-	vtkSmartPointer<vtkBox> polyClipBox;
-	vtkSmartPointer<vtkClipPolyData> polyClipper;
 	vtkSmartPointer<vtkImageMapToColors> colorMap;
 	vtkSmartPointer<vtkPlane> clipPlane;
 	vtkSmartPointer<vtkImageData> image;

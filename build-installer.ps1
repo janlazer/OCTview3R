@@ -25,10 +25,15 @@ if ($sourceState.Count -gt 0 -and -not $AllowDirty) {
     throw 'Commit the release sources first, or use -AllowDirty for a local preview only.'
 }
 $commit = (Invoke-RepositoryGit -Arguments @('rev-parse', 'HEAD')).Trim()
-$mainSource = Get-Content -LiteralPath (Join-Path $repositoryRoot 'OCTview3R\main.cpp') -Raw
-$versionMatch = [regex]::Match($mainSource, 'setApplicationVersion\(QStringLiteral\("(\d+\.\d+\.\d+)"\)\)')
-if (-not $versionMatch.Success) { throw 'Cannot determine application version from main.cpp.' }
-$version = $versionMatch.Groups[1].Value
+$builtExecutable = Join-Path $repositoryRoot 'x64\Release\OCTview3R.exe'
+if (-not (Test-Path -LiteralPath $builtExecutable)) { throw 'Build Release before packaging.' }
+$exeInfo = (Get-Item -LiteralPath $builtExecutable).VersionInfo
+$version = $exeInfo.ProductVersion
+$citation = Get-Content -LiteralPath (Join-Path $repositoryRoot 'CITATION.cff') -Raw
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or $exeInfo.FileVersion -ne "$version.0" -or
+    $citation -notmatch ('(?m)^version: "' + [regex]::Escape($version) + '"\s*$')) {
+    throw 'Rebuild Release: EXE product/file versions and CITATION.cff must match.'
+}
 if ((Test-Path -LiteralPath $OutputDirectory) -and
     @(Get-ChildItem -LiteralPath $OutputDirectory -Force).Count -gt 0) {
     throw 'Output directory is not empty. Use a fresh -OutputDirectory; existing releases are never overwritten.'
@@ -62,8 +67,6 @@ if (@($inputFiles | Where-Object { $_.Attributes -band [IO.FileAttributes]::Repa
 if (@($inputFiles | Where-Object { -not $_.PSIsContainer -and $_.Extension -match '^\.(pdb|ilk|obj|tif|tiff|oct|vtk|vti|vtp|vtr)$' }).Count) {
     throw 'Debug files or research datasets were found in the runtime payload.'
 }
-$builtExecutable = Join-Path $repositoryRoot 'x64\Release\OCTview3R.exe'
-if (-not (Test-Path -LiteralPath $builtExecutable)) { throw 'Build Release before packaging.' }
 if ((Get-FileHash $builtExecutable).Hash -ne (Get-FileHash (Join-Path $StandaloneDirectory 'OCTview3R.exe')).Hash) {
     throw 'The standalone EXE differs from the current Release build. Refresh deployment first.'
 }
@@ -74,10 +77,12 @@ New-Item -ItemType Directory -Path $payloadDirectory -Force | Out-Null
 Get-ChildItem -LiteralPath $StandaloneDirectory -Force |
     Copy-Item -Destination $payloadDirectory -Recurse
 # Refresh documentation without changing the original standalone folder.
-foreach ($name in @('README.md', 'AUTHORS.md', 'CITATION.cff', 'THIRD_PARTY_NOTICES.md')) {
+foreach ($name in @('README.md', 'AUTHORS.md', 'CITATION.cff', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md')) {
     Copy-Item -LiteralPath (Join-Path $repositoryRoot $name) -Destination $payloadDirectory -Force
 }
 Copy-Item -LiteralPath (Join-Path $repositoryRoot 'packaging\START_HERE.txt') -Destination $payloadDirectory -Force
+New-Item -ItemType Directory -Path (Join-Path $payloadDirectory 'packaging') -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $repositoryRoot "packaging\RELEASE_NOTES-$version.md") -Destination (Join-Path $payloadDirectory 'packaging')
 Copy-Item -LiteralPath (Join-Path $repositoryRoot 'packaging\INSTALLER_README.txt') -Destination (Join-Path $payloadDirectory 'INSTALLATION.txt')
 $docsDirectory = Join-Path $payloadDirectory 'docs'
 New-Item -ItemType Directory -Path $docsDirectory -Force | Out-Null
@@ -138,6 +143,13 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($payloadDirectory, (Join-Path $OutputDirectory $zipName),
     [IO.Compression.CompressionLevel]::Optimal, $true)
 $artifactNames = @("OCTview3R-$version-windows-x64-setup.exe", $zipName)
+# A preview or smoke build cannot represent a clean source release.
+if ($sourceState.Count -eq 0 -and -not $TestPackage) {
+    $sourceName = "OCTview3R-$version-source.zip"
+    $sourcePath = Join-Path $OutputDirectory $sourceName
+    Invoke-RepositoryGit -Arguments @('archive', '--format=zip', "--prefix=OCTview3R-$version/", "--output=$sourcePath", $commit)
+    $artifactNames += $sourceName
+}
 $artifactNames | ForEach-Object {
     $hash = (Get-FileHash -LiteralPath (Join-Path $OutputDirectory $_) -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $_"

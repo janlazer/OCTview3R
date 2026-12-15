@@ -42,7 +42,7 @@ to the main thread for dataset insertion and scene/UI updates.
 Volume input -> vtkExtractVOI -> scalar or RGB display branch -> vtkVolume
                            \-> image mapping -> associated slice plane
 
-Geometry input -> optional vtkBox clipping -> normals -> vtkPolyDataMapper
+Geometry input -> optional plane clips -> normals -> vtkPolyDataMapper
                                                     -> vtkActor
 
 Dataset-specific transforms -> one vtkRenderer -> shared camera and viewport
@@ -104,6 +104,8 @@ mapping adjusts all three colour channels, which are assembled with that mask
 into an RGBA image for dependent-component rendering. Input alpha from a fourth
 component is replaced, not preserved. Smooth scalar-opacity ramping does not
 apply to this RGB mask; the interface disables that control in RGB mode.
+The automatic colour window is independent of the luminance extrema: it
+preserves 8-bit components and uses the joint channel peak for higher bit depths.
 
 The plane branch intentionally differs from volume transparency. Its mapped
 image retains opaque black pixels, including black background/rejected pixels,
@@ -116,8 +118,10 @@ keeps plane rendering and interaction in the corresponding object space.
 
 ### PolyData and occlusion
 
-Geometry supports points, wireframes, and surfaces. Cropping uses a `vtkBox`
-with `vtkClipPolyData`; surface geometry passes through normal generation.
+Geometry supports points, wireframes, and surfaces. Each restricted bound adds
+a `vtkPlane` and `vtkClipPolyData` stage. A face can span the crop even when
+all original vertices are outside. Surface geometry passes through normal
+generation. Resetting the crop bypasses all clip stages.
 The mapper uses the selected object colour rather than assuming that arbitrary
 input scalars encode a segmentation label. Material settings expose opacity and
 specular reflection (gloss).
@@ -193,7 +197,7 @@ the repository's configured build environment:
 ```
 
 The [test implementation](../tests/threshold-regression.cpp) uses synthetic
-8-bit, 16-bit, and RGB inputs and currently performs 269 checks. It exercises
+8-bit, 16-bit and RGB inputs, RAW files and meshes. It exercises
 opacity/colour functions, intensity preservation, threshold limits, plane
 black-pixel alpha, colour-mode switching, and independent per-dataset controls.
 Separate test settings avoid changing user preferences. Logs and control

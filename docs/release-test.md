@@ -17,7 +17,7 @@ following days. No test result has been reported yet.
 - Close/reopen the viewer and uninstall: pending
 - Problems and reproducible steps: pending
 
-The 269 automated production-pipeline/Qt checks are a separate local test.
+Automated production-pipeline/Qt checks are a separate local test.
 Update the acknowledgement to include release testing only after a real result
 has been received. Do not infer a passed test from sending the installer.
 
@@ -62,3 +62,19 @@ The test installation is separate from the final normal-AppId installer;
 its test package must never be uploaded. These remain development-machine tests,
 not Miroslav's pending independent test. The v1.1.1 GitHub release stays a draft,
 the installer remains unsigned, and the existing public v1.1.0 tag is preserved.
+
+## Local release checks - 15 December 2026
+
+The v1.1.2 x64 build reports product version 1.1.2 and file version 1.1.2.0.
+The following checks passed on the development machine:
+
+- 349 viewer regression checks, including the eight review cases: mesh
+  intersections, exact bounds reset, plane ownership, RAW size validation,
+  queued import identity, RGB fidelity, threshold input and Escape handling.
+- 301 synthetic Thorlabs import checks; 276 GPU checks including a local
+  Thorlabs volume, which is not distributed.
+- 246 compact UI and shutdown checks at each of 100%, 150% and 200% scaling.
+- An isolated test installer was installed twice and all 253 payload hashes
+  were checked both times. The 349 viewer and 246 synthetic GPU checks passed
+  against the installed libraries without developer paths. Uninstall preserved
+  the synthetic user file. This does not constitute a clean-machine test.

@@ -23,6 +23,7 @@ class QPushButton;
 class QSpinBox;
 class QThread;
 class ViewerController;
+struct ImportSource;
 
 // Forward VTK class declarations
 class vtkImageData;
@@ -58,6 +59,8 @@ public slots:
 	virtual void slotExit();
 
 protected:
+	/// Borrow the scene without transferring ownership of any dataset.
+	const DocumentModel& documents() const { return documentModel; }
 	void closeEvent(QCloseEvent* event) override;
 	vtkCamera *cam;
 	vtkSmartPointer<vtkTransform> camTrans;
@@ -78,14 +81,15 @@ protected slots:
 	void slotOpenDataFileDialog(void);
 	void slotOpenPolyFileDialog(void);
 	void slotShowAbout(void);
-	/// Adopt or release the worker's extra VTK reference, including rejected-result paths.
+	/// Adopt the worker's extra VTK reference and its immutable source metadata.
 	void slotDataFileDialogClosed(
 		vtkImageData*,
 		unsigned int spacingInMillimetresMask,
 		double displayScalarMinimum,
-		double displayScalarMaximum);
+		double displayScalarMaximum,
+		const ImportSource& source);
 	/// Geometry result with the same transfer-reference contract as slotDataFileDialogClosed().
-	void slotPolyFileDialogClosed(vtkPolyData*);
+	void slotPolyFileDialogClosed(vtkPolyData*, const ImportSource& source);
 	void slotDataLoadFailed(const QString&);
 	void slotPolyLoadFailed(const QString&);
 
@@ -179,8 +183,8 @@ private:
 		void *clientData,
 		void *callData
 	);
-	// GUI-thread reentrancy guard, NOT a mutex or synchronization primitive.
-	bool onePlaneCallbackMutex;
+	bool handlingPlaneInteraction = false;
+	void commitRanges(const double bounds[6]);
 	void setupEnhancedUi();
 	void setupObjectPanel();
 	void setupNumericEditors();
@@ -189,7 +193,7 @@ private:
 	void updateMetadata();
 	void updateRangePresentation();
 	void setRangesPending(bool pending);
-	void applyAutomaticWindowLevel();
+	void updateWindowLevelControls();
 	// These helpers set one flag only; they neither render nor propagate dependencies.
 	void markTransformDirty();
 	void markAppearanceDirty();

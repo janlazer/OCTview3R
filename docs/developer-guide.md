@@ -46,8 +46,9 @@ worker: emit finished -> deferred worker deletion and thread shutdown
 GUI: initialize selected pipeline -> update decorations -> render
 ```
 
-The result signal is queued across threads. Exactly one receiver owns its extra
-VTK reference, including the rejected-result path. Connecting another consuming
+The result signal queues a copy of `ImportSource` across threads. Never
+read the reusable dialog to identify a completed dataset. Exactly one receiver
+owns the extra VTK reference. Connecting another consuming
 receiver without revising the contract can double-release the result; an
 additional observer should only borrow it. Ordinary reference-counted pipeline
 members must not be manually deleted.
@@ -92,10 +93,10 @@ control, and restore its value here. Otherwise selecting another tab can invoke
 slots with a mixture of old and new settings. Camera reset is an explicit,
 one-shot first-load request, not an ordinary consequence of a render refresh.
 
-The legacy name `onePlaneCallbackMutex` denotes a GUI-thread reentrancy guard,
-not a lock. The callback currently refreshes the active document; it does not
-map its `caller` back to an arbitrary document. If extending multi-plane editing,
-review that routing explicitly rather than assuming all planes are selected.
+The plane callback resolves its VTK `caller` to the owning document.
+`ViewerController::refreshPlane` updates that volume without selecting its tab
+or changing the active annotations. The scoped reentrancy guard only prevents
+nested refresh; disabling a plane removes only that plane's observer.
 
 ## Coordinates and plane interaction
 
@@ -109,6 +110,8 @@ review that routing explicitly rather than assuming all planes are selected.
   Unknown physical units must not be labelled as millimetres by inference.
 - PolyData bounds stay floating point in native input coordinates. They are
   neither voxel-rounded nor automatically registered/unit-converted to a volume.
+  Keep exact source endpoints when their rounded values are displayed.
+  **Full range** copies the original bounds without an editor round trip.
 - Dataset transforms apply scale, X/Y/Z rotations in degrees, then translation.
   Translation uses scene units; it is not automatically rescaled to GUI micrometres.
   Each imported dataset has its own transform.
@@ -187,7 +190,7 @@ python -B paper/render_review_pdf.py
 ```
 
 The threshold harness exercises production pipelines and Qt controls with separate
-test preferences. Its 269 checks are not an image-quality, performance or clinical
+test preferences. These checks are not an image-quality, performance or clinical
 validation. The compact-UI harness first constructs the four generated forms
 without the application constructor, theme adapter or saved settings, verifying
 that Designer previews are self-contained. It separately checks settings migration,

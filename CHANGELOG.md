@@ -3,7 +3,7 @@
 All notable changes to OCTview3R are documented in this file. The project
 uses [Semantic Versioning](https://semver.org/).
 
-## Unreleased development changes (after the v1.1.1 candidate)
+## [1.1.2] - Release candidate
 
 ### Added
 
@@ -25,8 +25,17 @@ uses [Semantic Versioning](https://semver.org/).
   and the smooth ramp; leave TIFF/RGB, other blend modes and slice planes unchanged.
 - Add GPU regression checks for background occlusion, coordinate-scale
   invariance, and OCT opacity/threshold controls rather than visibility alone.
+- Clip mesh faces against successive crop planes, even when no original vertex
+  lies in the cropped region. Restore exact native bounds on **Full range**.
+- Route slice interactions to the owning volume, including across tab changes.
+- Reject invalid headerless RAW sizes, unsafe allocations and reader failures.
+- Keep each import bound to its original file, block duplicate requests and
+  allow both file dialogs to reopen after Escape.
+- Preserve 8-bit RGB values in Auto window and scale higher-depth colour
+  channels together. Retain the independent luminance mask and grayscale path.
+- Apply threshold key, wheel and page steps as well as drag and numeric edits.
 
-## [1.1.1] - Unreleased
+## [1.1.1] - Previous release candidate
 
 ### Fixed
 
@@ -97,3 +106,4 @@ uses [Semantic Versioning](https://semver.org/).
 
 [1.1.0]: https://github.com/janlazer/OCTview3R/releases/tag/v1.1.0
 [1.1.1]: https://github.com/janlazer/OCTview3R/releases/tag/v1.1.1
+[1.1.2]: packaging/RELEASE_NOTES-1.1.2.md

@@ -23,7 +23,7 @@ public slots:
 	void openFile(); // opens search for path
 	void showDialog();
 	void doAccepted();
-	void doRejected();
+	void reject() override;
 	void updateProgress(int);
 	void setLoading(bool loading);
 
@@ -39,7 +39,7 @@ public slots:
 
 	//CHECKER
 	bool isValidData();
-	bool isWindowOpen();
+	bool isLoading() const { return m_loading; }
 
 signals:
 	void signalStartProcess();
@@ -54,7 +54,6 @@ private slots:
 
 private:
 	Ui_OpenPoly *ui;
-	bool m_windowIsOpen;
 	bool m_validData;
 	bool m_loading;
 	QString m_lastPath;

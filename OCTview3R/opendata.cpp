@@ -21,7 +21,6 @@
 OpenData::OpenData(QWidget *parent)
 	: QDialog(parent),
 	  ui(nullptr),
-	  m_windowIsOpen(false),
 	  m_validData(false),
 	  m_loading(false),
 	  m_lastPath("."),
@@ -43,15 +42,12 @@ OpenData::~OpenData(void)
 
 void OpenData::showDialog()
 {
-	setLoading(false);
-	updateProgress(0);
-	if(!this->isWindowOpen()){
-		m_windowIsOpen = true;
-		show();
-	}else{
-		raise();
-		activateWindow();
-	}
+	// Reopening an active import must not unlock its controls or reset progress.
+	if (!m_loading && !isVisible())
+		updateProgress(0);
+	show();
+	raise();
+	activateWindow();
 }
 
 void OpenData::closeEvent(QCloseEvent *event)
@@ -62,12 +58,13 @@ void OpenData::closeEvent(QCloseEvent *event)
 		return;
 	}
 
-	m_windowIsOpen = false;
 	QDialog::closeEvent(event);
 }
 
 void OpenData::openFile()
 {
+	if (m_loading)
+		return;
 	//SLOT after pressing Button New File...
 	QFileDialog getFileDialog(this, "Open File", m_lastPath, "Volume Data (*.tif *.tiff *.oct *.raw *.jpg *.jpeg *.vtk)");
 	getFileDialog.setAcceptMode(QFileDialog::AcceptOpen);
@@ -247,16 +244,13 @@ void OpenData::fileAttributes(QString fileName, QString selectedFilter)
 void OpenData::doAccepted()
 {
 	setLoading(false);
-	m_windowIsOpen = false;
 	accept();
 }
-void OpenData::doRejected()
+void OpenData::reject()
 {
-	if (m_loading)
-		return;
-
-	m_windowIsOpen = false;
-	reject();
+	// Escape calls QDialog::reject directly, bypassing the Cancel button.
+	if (!m_loading)
+		QDialog::reject();
 }
 void OpenData::updateProgress(int value)
 {
@@ -335,15 +329,11 @@ void OpenData::initGUI()
 	connect(ui->comboBox_bitsize, SIGNAL(currentIndexChanged(int)), this, SLOT(setBitsize(int)));
 	connect(ui->comboBox_endian, SIGNAL(currentIndexChanged(int)), this, SLOT(setEndian(int)));
 	connect(ui->pushButton_ok, SIGNAL(clicked()), this, SLOT(startProcessing()));
-	connect(ui->pushButton_cancel, SIGNAL(clicked()), this, SLOT(doRejected()));
+	connect(ui->pushButton_cancel, &QPushButton::clicked, this, &OpenData::reject);
 }
 //////////////////////////////////////////////////////////////////////////////////////
 //CHECKER/////////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////////////
-bool OpenData::isWindowOpen()
-{
-	return m_windowIsOpen;
-}
 
 bool OpenData::isValidData()
 {

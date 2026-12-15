@@ -1799,7 +1799,7 @@ QLabel#versionLabel { color: #68d4e4; }</string>
          <item row="5" column="1" colspan="3">
           <widget class="QCheckBox" name="checkBox_autoWindow">
            <property name="toolTip">
-            <string>Set Window/Level to the full dataset intensity range (neutral brightness and contrast). Manual Window/Level edits turn off only this option. With Autoscale palette enabled, Window/Level acts after palette normalization; thresholds do not change these values.</string>
+            <string>Grayscale: use the full intensity range. RGB: preserve 8-bit channels or scale higher bit depths together. Thresholds use luminance independently. Manual Window/Level edits turn off only this option.</string>
            </property>
            <property name="text">
             <string>Auto window (full data range)</string>
@@ -2657,7 +2657,11 @@ QLabel#versionLabel { color: #68d4e4; }</string>
           </widget>
          </item>
          <item row="0" column="2">
-          <widget class="QSpinBox" name="minThresholdSpinBox"/>
+          <widget class="QSpinBox" name="minThresholdSpinBox">
+           <property name="keyboardTracking">
+            <bool>false</bool>
+           </property>
+          </widget>
          </item>
          <item row="1" column="0">
           <widget class="QLabel" name="label_const_maxThreshold">
@@ -2677,7 +2681,11 @@ QLabel#versionLabel { color: #68d4e4; }</string>
           </widget>
          </item>
          <item row="1" column="2">
-          <widget class="QSpinBox" name="maxThresholdSpinBox"/>
+          <widget class="QSpinBox" name="maxThresholdSpinBox">
+           <property name="keyboardTracking">
+            <bool>false</bool>
+           </property>
+          </widget>
          </item>
          <item row="2" column="1" colspan="2">
           <widget class="QCheckBox" name="checkBox_smoothOpacity">

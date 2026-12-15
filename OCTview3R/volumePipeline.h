@@ -1,5 +1,7 @@
 #pragma once
 
+#include <utility>
+
 class vtkRenderWindowInteractor;
 class vtkRenderer;
 
@@ -16,6 +18,9 @@ struct Settings;
 class VolumePipeline final
 {
 public:
+	/// Scalar/luminance bounds for grayscale, common channel bounds for RGB.
+	static std::pair<int, int> windowBounds(const ImageData& data);
+
 	/** Apply dirty state in transform -> transfer function -> filters -> plane -> volume order.
 	 * @pre data is a loaded volume with resources created by DocumentModel::create().
 	 * @pre renderer/interactor are valid and belong to the shared GUI scene.

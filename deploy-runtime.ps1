@@ -102,7 +102,10 @@ $env:QT_PLUGIN_PATH = Join-Path $qtRoot "plugins"
 $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
 $visualStudioDirectory = ""
 if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+    # Both configurations target v143. A side-by-side VS 18 installation
+    # defaults to VC145 and does not provide the requested redist folders.
     $visualStudioDirectory = & $vswhere `
+        "-version" "[17.0,18.0)" `
         "-latest" `
         "-products" "*" `
         "-requires" "Microsoft.VisualStudio.Component.VC.Tools.x86.x64" `

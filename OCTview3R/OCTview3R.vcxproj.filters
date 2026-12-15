@@ -108,6 +108,9 @@
     <ClInclude Include="aboutdialog.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="applicationVersion.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="dataTypes.h">
       <Filter>Header Files</Filter>
     </ClInclude>

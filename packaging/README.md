@@ -18,6 +18,9 @@ Supported systems are Windows 10/11 x64 with a suitable graphics driver.
    .\build-installer.ps1 -ISCC 'C:\Tools\Inno Setup 7\ISCC.exe'
    ```
 
+The About dialog and the Windows executable share `OCTview3R/applicationVersion.h`.
+Update that header, `CITATION.cff` and the matching release notes before building.
+Packaging reads the compiled product version and checks it against the citation.
 The build requires the existing Qt source distribution at `QTDIR\..\Src`
 for runtime license texts. It rejects missing runtime files, mismatched
 standalone/Release executables, reparse points, and research/debug files.
@@ -29,6 +32,7 @@ Outputs under `dist/installer/`:
 
 - `OCTview3R-<version>-windows-x64-setup.exe`
 - `OCTview3R-<version>-windows-x64-portable.zip`
+- `OCTview3R-<version>-source.zip` (clean release builds only, from the manifest commit)
 - `SHA256SUMS.txt`
 - `payload/OCTview3R/`, including `BUILD-MANIFEST.json` with source commit,
   compiler version, and per-file hashes

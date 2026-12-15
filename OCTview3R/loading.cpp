@@ -36,6 +36,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#endif
 
 namespace
 {
@@ -48,7 +56,11 @@ namespace
 
 	bool hasUsableImage(vtkImageData* image)
 	{
-		return image != nullptr && image->GetNumberOfPoints() > 0;
+		if (!image || image->GetNumberOfPoints() <= 0)
+			return false;
+		auto* scalars = image->GetPointData()->GetScalars();
+		return scalars && scalars->GetNumberOfComponents() > 0 &&
+			scalars->GetNumberOfTuples() == image->GetNumberOfPoints();
 	}
 
 	bool hasUsablePolyData(vtkPolyData* poly)
@@ -495,7 +507,45 @@ void loading::loadData()
 			return;
 		}
 
+		if (m_bitsize != BIT8 && m_bitsize != BIT16)
+		{
+			reportFailure(tr("Unsupported RAW scalar type."));
+			return;
+		}
+		// Headerless RAW has no independent extent. Reject incorrect sizes before
+		// VTK can infer an unsigned header offset from a truncated file.
+		qint64 bytes = m_bitsize == BIT16 ? 2 : 1;
+		for (int dimension : {m_width, m_height, m_depth})
+		{
+			if (bytes > std::numeric_limits<qint64>::max() / dimension)
+			{
+				reportFailure(tr("RAW dimensions exceed the supported file size."));
+				return;
+			}
+			bytes *= dimension;
+		}
+		const QFileInfo file(m_fileName);
+		if (!file.isFile() || !file.isReadable() || file.size() != bytes)
+		{
+			reportFailure(tr("Expected %1 bytes of headerless RAW data, found %2. "
+				"Check the dimensions and bit depth.").arg(bytes).arg(file.size()));
+			return;
+		}
+#ifdef Q_OS_WIN
+		// Same conservative source/filter/render allowance as the OCT reader.
+		MEMORYSTATUSEX memory{};
+		memory.dwLength = sizeof(memory);
+		constexpr quint64 reserve = 512ULL * 1024 * 1024;
+		const quint64 available = GlobalMemoryStatusEx(&memory)
+			? std::min(memory.ullAvailPhys, memory.ullAvailVirtual) : 0;
+		if (available <= reserve || static_cast<quint64>(bytes) > (available - reserve) / 4)
+		{
+			reportFailure(tr("Insufficient available memory to load and render this RAW volume."));
+			return;
+		}
+#endif
 		auto reader = vtkSmartPointer<vtkImageReader>::New();
+		reader->SetHeaderSize(0);
 		reader->SetFileName(m_fileName.toLocal8Bit().constData());
 		reader->SetDataExtent(0, m_width - 1, 0, m_height - 1, 0, m_depth - 1);
 		reader->SetFileDimensionality(m_depth > 1 ? 3 : 2);
@@ -503,22 +553,28 @@ void loading::loadData()
 
 		if (m_bitsize == bitsizeType::BIT16)
 			reader->SetDataScalarTypeToUnsignedShort();
-		else if (m_bitsize == bitsizeType::BIT8)
-			reader->SetDataScalarTypeToUnsignedChar();
 		else
-		{
-			reportFailure(tr("Unsupported RAW scalar type."));
-			return;
-		}
+			reader->SetDataScalarTypeToUnsignedChar();
 
 		if (m_endian == endianType::BIG)
 			reader->SetDataByteOrderToBigEndian();
 		else
 			reader->SetDataByteOrderToLittleEndian();
 
+		// VTK 8.2 can report a failed read yet return an allocated image.
+		bool readError = false;
+		auto errors = vtkSmartPointer<vtkCallbackCommand>::New();
+		errors->SetClientData(&readError);
+		errors->SetCallback([](vtkObject*, unsigned long, void* flag, void*) {
+			*static_cast<bool*>(flag) = true;
+		});
+		const auto tag = reader->AddObserver(vtkCommand::ErrorEvent, errors);
 		updateWithProgress(reader, 5, 99);
+		reader->RemoveObserver(tag);
 		output = reader->GetOutput();
-		if (hasUsableImage(output))
+		if (!readError && !reader->GetErrorCode() && hasUsableImage(output) &&
+			output->GetNumberOfScalarComponents() == 1 &&
+			output->GetNumberOfPoints() == bytes / output->GetScalarSize())
 		{
 			m_data = vtkSmartPointer<vtkImageData>::New();
 			m_data->ShallowCopy(output);
@@ -627,7 +683,8 @@ void loading::loadData()
 		m_data,
 		m_spacingInMillimetresMask,
 		scalarRange[0],
-		scalarRange[1]);
+		scalarRange[1],
+		ImportSource{m_fileName, m_dataFormat, POLY_UNDEF, m_endian});
 	emit finished();
 }
 
@@ -757,7 +814,7 @@ void loading::loadPoly()
 
 	reportProgress(100);
 	m_poly->Register(nullptr);
-	emit polyLoaded(m_poly);
+	emit polyLoaded(m_poly, ImportSource{m_fileName, DATA_UNDEF, m_polyFormat});
 	emit finished();
 }
 

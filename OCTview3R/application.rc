@@ -1,2 +1,29 @@
+#include <winver.h>
+#include "applicationVersion.h"
+
 // Windows Explorer and taskbar icon (all sizes embedded in the executable).
 1 ICON "Resources/branding/octview3r.ico"
+
+1 VERSIONINFO
+ FILEVERSION OCTVIEW_VERSION_NUMBERS
+ PRODUCTVERSION OCTVIEW_VERSION_NUMBERS
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "OCTview3R 3D viewer"
+            VALUE "FileVersion", OCTVIEW_VERSION_TEXT ".0"
+            VALUE "InternalName", "OCTview3R"
+            VALUE "OriginalFilename", "OCTview3R.exe"
+            VALUE "ProductName", "OCTview3R"
+            VALUE "ProductVersion", OCTVIEW_VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -12,7 +12,6 @@
 OpenPoly::OpenPoly(QWidget *parent)
 	: QDialog(parent),
 	  ui(nullptr),
-	  m_windowIsOpen(false),
 	  m_validData(false),
 	  m_loading(false),
 	  m_lastPath("."),
@@ -29,15 +28,12 @@ OpenPoly::~OpenPoly(void)
 
 void OpenPoly::showDialog()
 {
-	setLoading(false);
-	updateProgress(0);
-	if(!this->isWindowOpen()){
-		m_windowIsOpen = true;
-		show();
-	}else{
-		raise();
-		activateWindow();
-	}
+	// Reopening an active import must not unlock its controls or reset progress.
+	if (!m_loading && !isVisible())
+		updateProgress(0);
+	show();
+	raise();
+	activateWindow();
 }
 
 void OpenPoly::closeEvent(QCloseEvent *event)
@@ -48,12 +44,13 @@ void OpenPoly::closeEvent(QCloseEvent *event)
 		return;
 	}
 
-	m_windowIsOpen = false;
 	QDialog::closeEvent(event);
 }
 
 void OpenPoly::openFile()
 {
+	if (m_loading)
+		return;
 	//SLOT after pressing Button New File...
 	QFileDialog getFileDialog(this, "Open File", m_lastPath, "Poly Data (*.vtk *.stl *.ply *.vtp *.obj *.g *.vtr *.xyz)");
 	getFileDialog.setAcceptMode(QFileDialog::AcceptOpen);
@@ -107,16 +104,13 @@ void OpenPoly::fileAttributes(QString fileName, QString selectedFilter)
 void OpenPoly::doAccepted()
 {
 	setLoading(false);
-	m_windowIsOpen = false;
 	accept();
 }
-void OpenPoly::doRejected()
+void OpenPoly::reject()
 {
-	if (m_loading)
-		return;
-
-	m_windowIsOpen = false;
-	reject();
+	// Escape calls QDialog::reject directly, bypassing the Cancel button.
+	if (!m_loading)
+		QDialog::reject();
 }
 void OpenPoly::updateProgress(int value)
 {
@@ -178,15 +172,11 @@ void OpenPoly::initGUI()
 	updateProgress(0);
 	connect(ui->openFileButton, SIGNAL(clicked()), this, SLOT(openFile()));
 	connect(ui->pushButton_ok, SIGNAL(clicked()), this, SLOT(startProcessing()));
-	connect(ui->pushButton_cancel, SIGNAL(clicked()), this, SLOT(doRejected()));
+	connect(ui->pushButton_cancel, &QPushButton::clicked, this, &OpenPoly::reject);
 }
 //////////////////////////////////////////////////////////////////////////////////////
 //CHECKER/////////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////////////
-bool OpenPoly::isWindowOpen()
-{
-	return m_windowIsOpen;
-}
 bool OpenPoly::isValidData()
 {
 	return this->m_validData;

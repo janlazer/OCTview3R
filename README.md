@@ -12,18 +12,17 @@ the exact example files and formats.
 
 ## Download for Windows
 
-The current **v1.1.1** packages are being prepared in an unpublished release
-draft. Draft assets are visible only to repository users with write access;
-public binary downloads will become available when the release is published.
+**[v1.1.2](packaging/RELEASE_NOTES-1.1.2.md)** is a release candidate.
+The following downloads will be available once this version is published.
 
 For use without setting up Qt, VTK, or Visual Studio, open
 [GitHub Releases](https://github.com/janlazer/OCTview3R/releases) and download
-`OCTview3R-1.1.1-windows-x64-setup.exe`. The installer includes the required
+`OCTview3R-1.1.2-windows-x64-setup.exe`. The installer includes the required
 runtime libraries and Qt plugins. It installs for the current user, provides a
 Start menu entry and optional desktop shortcut, and supports uninstalling through
 Windows Settings. Administrator rights are normally not required.
 
-Alternatively, extract the complete `OCTview3R-1.1.1-windows-x64-portable.zip`
+Alternatively, extract the complete `OCTview3R-1.1.2-windows-x64-portable.zip`
 and run `OCTview3R.exe` from its `OCTview3R` folder. Both downloads require
 Windows 10/11 x64, a suitable OpenGL graphics driver, and sufficient memory.
 They contain no research datasets and do not change your global PATH.
@@ -80,6 +79,12 @@ The underlying organoid mesh data are not distributed with the software.*
 Window layout, viewer background, camera options, and the
 last-used volume and PolyData directories are restored on the next start.
 
+For headerless RAW files, specify the exact dimensions, 8- or 16-bit unsigned
+samples and byte order. The file size must match the requested volume exactly.
+During import, reopening the same dialog shows progress without starting a
+second load. After loading, only the selected tab's controls are edited,
+but a dragged slice always clips the volume that owns it.
+
 ### Grayscale and RGB volumes
 
 OCTview3R automatically selects RGB rendering when a loaded volume contains at
@@ -87,10 +92,12 @@ least three scalar components. The **Color mode** control can switch such a
 data set between its original RGB colours and a luminance-derived grayscale
 view. Single-component data remains in grayscale mode.
 
-In RGB mode, window and level are applied uniformly to the red, green, and blue
-channels so that colour relationships are retained. Thresholding is evaluated
+In RGB mode, **Auto window** preserves 8-bit channel values. Higher-depth
+channels share one scale from zero to the largest RGB channel value in the
+source, so a dim red channel cannot hide green or blue. Manual window/level
+adjusts all channels together and can clip highlights. Thresholding is evaluated
 from luminance and supplies the volume alpha mask: black and rejected voxels
-are transparent in the 3D volume, while accepted voxels retain their RGB
+are transparent in the 3D volume, while accepted voxels use the displayed RGB
 values and follow the opacity control. Slice planes deliberately keep black
 image pixels opaque. Composite blending is the recommended mode for
 colour-faithful RGB visualization and is selected automatically when an RGB
@@ -126,7 +133,7 @@ threshold interval still excludes values outside Min/Max.
 
 ### Thorlabs OCT files
 
-In the current development build, choose **Open Volume → Open File → Thorlabs
+In v1.1.2, choose **Open Volume → Open File → Thorlabs
 OCT files (*.oct)**. Supported files are ZIP-based `Ocity 1.0` containers with a
 reconstructed `data/Intensity.data` float32 volume. No Thorlabs installation or
 SDK DLL is needed. Stored and Deflate-compressed members, including ZIP64, are
@@ -326,9 +333,9 @@ used. GitHub can generate a formatted citation from
 [`CITATION.cff`](CITATION.cff). A publication-specific DOI can be added after
 the first archived release.
 
-For version 1.1.1, the preferred software citation is:
+For version 1.1.2, the preferred software citation is:
 
-> Hahn, J., Möbes, G., & Ripken, T. (2026). *OCTview3R* (Version 1.1.1)
+> Hahn, J., Möbes, G., & Ripken, T. (2026). *OCTview3R* (Version 1.1.2)
 > [Computer software]. https://github.com/janlazer/OCTview3R
 
 Please also cite the associated scientific paper once one has been
@@ -367,9 +374,9 @@ OCTview3R/
 
 ## Versioning and releases
 
-OCTview3R follows [Semantic Versioning](https://semver.org/). The first
-public binary release is now prepared as **v1.1.1**, including the VTK 8.2
-RGBA shader fix. The existing v1.1.0 tag remains unchanged. Release notes are maintained in
+OCTview3R follows [Semantic Versioning](https://semver.org/). The **v1.1.2**
+candidate includes native Thorlabs import, fixes for mesh crops, multi-volume
+planes and RGB display, and new regression tests. Release notes are maintained in
 [`CHANGELOG.md`](CHANGELOG.md); packaged binaries should be built from the
 matching Git tag so source and executable versions remain traceable.
 
@@ -382,10 +389,13 @@ regression tests. With the build prerequisites above configured, run:
 .\tests\run-threshold-regression.ps1
 .\tests\run-gpu-volume-regression.ps1
 .\tests\run-oct-import-regression.ps1
+.\tests\run-compact-ui-regression.ps1 -Scale 1
 ```
 
-The tests use synthetic 8-bit, 16-bit, and RGB volumes, check transfer functions
-and per-dataset UI state, and save control snapshots under
+The tests use synthetic 8-bit, 16-bit and RGB volumes and polygonal meshes.
+They check the import dialogs, RAW sizes, transfer functions, colour fidelity,
+mesh clipping, exact range reset, threshold interaction and plane ownership.
+Control snapshots are saved under
 `tmp/threshold-regression/`. They use separate settings and do not change user
 datasets or preferences. The separate GPU harness renders scalar/RGB/RGBA
 volumes, checks visibility and transparency, and fails on VTK shader errors or

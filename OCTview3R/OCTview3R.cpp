@@ -117,6 +117,7 @@ VTK_MODULE_INIT(vtkRenderingFreeType);
 #include <QPalette>
 #include <QPushButton>
 #include <QSettings>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
@@ -141,6 +142,8 @@ VTK_MODULE_INIT(vtkRenderingFreeType);
 namespace
 {
 	constexpr double micrometresPerMillimetre = 1000.0;
+	constexpr int meshDecimals = 4;
+	const double meshResolution = std::pow(10.0, -meshDecimals);
 
 	void updateDatasetColorSwatch(QPushButton* button, const QColor& color)
 	{
@@ -215,7 +218,7 @@ namespace
 	{
 		if (cropAxisIsCalibrated(data, axis))
 			return micrometresPerMillimetre * data.spacing[axis];
-		return data.isPolyData ? 0.0001 : 1.0;
+		return data.isPolyData ? meshResolution : 1.0;
 	}
 
 	quint64 saturatingMultiply(quint64 first, quint64 second)
@@ -307,6 +310,7 @@ OCTview3R::OCTview3R()
 {
 	qRegisterMetaType<vtkImageData*>("vtkImageData*");
 	qRegisterMetaType<vtkPolyData*>("vtkPolyData*");
+	qRegisterMetaType<ImportSource>("ImportSource");
 
 	//Initialize control-structures
 	settings.oneFileLoaded			= false;
@@ -327,8 +331,6 @@ OCTview3R::OCTview3R()
 	settings.x_rot_cam				= 0.0;
 	settings.y_rot_cam				= 0.0;
 	settings.z_rot_cam				= 0.0;
-
-	onePlaneCallbackMutex			= false;
 
 	//general
 	camTrans					= vtkSmartPointer<vtkTransform>::New();
@@ -543,16 +545,13 @@ void OCTview3R::setupNumericEditors()
 		QOverload<int>::of(&QSpinBox::valueChanged),
 		ui->Slider_maxThreshold,
 		&QSlider::setValue);
-	connect(
-		ui->minThresholdSpinBox,
-		&QSpinBox::editingFinished,
-		this,
-		&OCTview3R::slotSetThreshold);
-	connect(
-		ui->maxThresholdSpinBox,
-		&QSpinBox::editingFinished,
-		this,
-		&OCTview3R::slotSetThreshold);
+	// Wheel, keys and page steps do not emit sliderReleased. While dragging,
+	// keep the live numeric preview and run the expensive filter on release.
+	for (auto* slider : {ui->Slider_minThreshold, ui->Slider_maxThreshold})
+		connect(slider, &QSlider::valueChanged, this, [this, slider] {
+			if (!slider->isSliderDown())
+				slotSetThreshold();
+		});
 }
 
 void OCTview3R::setupCameraToolbar()
@@ -746,22 +745,32 @@ void OCTview3R::setRangesPending(bool pending)
 	ui->pushButton_render->update();
 }
 
-void OCTview3R::applyAutomaticWindowLevel()
+void OCTview3R::updateWindowLevelControls()
 {
 	if (activeImageData == nullptr || !activeImageData->isVolume)
 		return;
 
-	activeImageData->windowWidth = std::max(
-		1,
-		activeImageData->maxValue - activeImageData->minValue + 1);
-	activeImageData->windowLevel = static_cast<int>(std::round(
-		0.5 * (static_cast<double>(activeImageData->minValue) +
-			activeImageData->maxValue + 1.0)));
+	const auto bounds = VolumePipeline::windowBounds(*activeImageData);
+	const int maximumWindow = std::max(1, bounds.second - bounds.first + 1);
+	if (activeImageData->autoWindow)
+	{
+		activeImageData->windowWidth = maximumWindow;
+		activeImageData->windowLevel = std::min(bounds.second, static_cast<int>(std::round(
+			0.5 * (static_cast<double>(bounds.first) + bounds.second + 1.0))));
+	}
 
 	const QSignalBlocker blockWindowSlider(ui->Slider_windowWidth);
 	const QSignalBlocker blockWindowSpinBox(ui->windowWidthSpinBox);
 	const QSignalBlocker blockLevelSlider(ui->Slider_windowLevel);
 	const QSignalBlocker blockLevelSpinBox(ui->windowLevelSpinBox);
+	// Preserve a manually chosen window when switching RGB <-> luminance.
+	const int width = std::max(maximumWindow, activeImageData->windowWidth);
+	const int lower = std::min(bounds.first, activeImageData->windowLevel);
+	const int upper = std::max(bounds.second, activeImageData->windowLevel);
+	ui->Slider_windowWidth->setRange(1, width);
+	ui->windowWidthSpinBox->setRange(1, width);
+	ui->Slider_windowLevel->setRange(lower, upper);
+	ui->windowLevelSpinBox->setRange(lower, upper);
 	ui->Slider_windowWidth->setValue(activeImageData->windowWidth);
 	ui->windowWidthSpinBox->setValue(activeImageData->windowWidth);
 	ui->Slider_windowLevel->setValue(activeImageData->windowLevel);
@@ -988,7 +997,7 @@ void OCTview3R::slotSetImageData(ImageData* data)
 			const int upperIndex = lowerIndex + 1;
 			const int decimals = cropAxisIsCalibrated(*activeImageData, axis)
 				? 2
-				: (activeImageData->isPolyData ? 4 : 0);
+				: (activeImageData->isPolyData ? meshDecimals : 0);
 			const QString suffix = cropAxisIsCalibrated(*activeImageData, axis)
 				? QStringLiteral(" ") + micrometreUnit()
 				: QString();
@@ -1009,10 +1018,11 @@ void OCTview3R::slotSetImageData(ImageData* data)
 			upperRangeControls[axis]->setSuffix(suffix);
 			lowerRangeControls[axis]->setSingleStep(step);
 			upperRangeControls[axis]->setSingleStep(step);
-			lowerRangeControls[axis]->setEnabled(rangesSupported);
-			upperRangeControls[axis]->setEnabled(rangesSupported);
-			lowerRangeControls[axis]->setRange(sourceLower, sourceUpper - gap);
-			upperRangeControls[axis]->setRange(sourceLower + gap, sourceUpper);
+			const bool fixed = activeImageData->isPolyData && sourceUpper - sourceLower < gap;
+			lowerRangeControls[axis]->setEnabled(rangesSupported && !fixed);
+			upperRangeControls[axis]->setEnabled(rangesSupported && !fixed);
+			lowerRangeControls[axis]->setRange(sourceLower, fixed ? sourceLower : sourceUpper - gap);
+			upperRangeControls[axis]->setRange(fixed ? sourceUpper : sourceLower + gap, sourceUpper);
 			lowerRangeControls[axis]->setValue(currentLower);
 			upperRangeControls[axis]->setValue(currentUpper);
 			rangeLabels[axis]->setText(
@@ -1048,27 +1058,13 @@ void OCTview3R::slotSetImageData(ImageData* data)
 		this->ui->Slider_objectOpacity->setValue(int(100*activeImageData->objectOpacity));
 		this->opacitySpinBox->setValue(this->ui->Slider_objectOpacity->value());
 		const bool windowLevelSupported = activeImageData->isVolume;
-		const int maximumWindow = std::max(
-			1,
-			activeImageData->maxValue - activeImageData->minValue + 1);
 		this->ui->label_windowWidth->setEnabled(windowLevelSupported);
 		this->ui->Slider_windowWidth->setEnabled(windowLevelSupported);
 		this->ui->windowWidthSpinBox->setEnabled(windowLevelSupported);
 		this->ui->label_windowLevel->setEnabled(windowLevelSupported);
 		this->ui->Slider_windowLevel->setEnabled(windowLevelSupported);
 		this->ui->windowLevelSpinBox->setEnabled(windowLevelSupported);
-		this->ui->Slider_windowWidth->setRange(1, maximumWindow);
-		this->ui->windowWidthSpinBox->setRange(1, maximumWindow);
-		this->ui->Slider_windowLevel->setRange(
-			activeImageData->minValue,
-			activeImageData->maxValue);
-		this->ui->windowLevelSpinBox->setRange(
-			activeImageData->minValue,
-			activeImageData->maxValue);
-		this->ui->Slider_windowWidth->setValue(activeImageData->windowWidth);
-		this->ui->windowWidthSpinBox->setValue(activeImageData->windowWidth);
-		this->ui->Slider_windowLevel->setValue(activeImageData->windowLevel);
-		this->ui->windowLevelSpinBox->setValue(activeImageData->windowLevel);
+		updateWindowLevelControls();
 		this->ui->Slider_polyGloss->setEnabled(activeImageData->isPolyData);
 		this->ui->label_polyGloss->setEnabled(activeImageData->isPolyData);
 		this->glossSpinBox->setEnabled(activeImageData->isPolyData);
@@ -1164,7 +1160,6 @@ void OCTview3R::slotShowPlane(bool value)
 		activeImageData->planeDirty = true;
 		if(value){
 			activeImageData->showPlane = true;
-			onePlaneCallbackMutex = true;
 			if (activeImageData->planeObserverTag == 0)
 			{
 				vtkSmartPointer<vtkCallbackCommand> startCallback = vtkSmartPointer<vtkCallbackCommand>::New();
@@ -1174,7 +1169,6 @@ void OCTview3R::slotShowPlane(bool value)
 					activeImageData->planeWidget->AddObserver(vtkCommand::InteractionEvent, startCallback);
 			}
 		}else{
-			onePlaneCallbackMutex = false;
 			activeImageData->showPlane = false;
 			if (activeImageData->planeObserverTag != 0)
 			{
@@ -1193,13 +1187,17 @@ void OCTview3R::onePlaneCallbackFunction(vtkObject* caller, unsigned long eventI
 {
 	// VTK invokes this synchronously on the interaction/GUI thread. Rendering may
 	// trigger nested events; the boolean prevents reentrant refresh, not data races.
-	OCTview3R *self = reinterpret_cast<OCTview3R*>(clientData);
-	if(self->onePlaneCallbackMutex){
-		self->onePlaneCallbackMutex = false;
-		// TODO: reset plane outline on release middle mouse button (vtkCommand::EndInteractionEvent)
-		self->markPlaneDirty();
-	self->refreshViewer();
-		self->onePlaneCallbackMutex = true;
+	auto* self = static_cast<OCTview3R*>(clientData);
+	if (!self || !self->viewerController || self->handlingPlaneInteraction)
+		return;
+	QScopedValueRollback<bool> guard(self->handlingPlaneInteraction, true);
+	for (const auto& owner : self->documentModel.documents())
+	{
+		if (owner->showPlane && owner->planeWidget.GetPointer() == caller)
+		{
+			self->viewerController->refreshPlane(*owner, self->settings);
+			return;
+		}
 	}
 }
 void OCTview3R::slotCheckFlipPlane(bool value)
@@ -1215,17 +1213,28 @@ void OCTview3R::slotSetThreshold()
 {
 	if(settings.oneFileLoaded && activeImageData != nullptr &&
 	   activeImageData->fileLoaded && activeImageData->isVolume){
-		activeImageData->currentMinThreshold = this->ui->Slider_minThreshold->value();
-		activeImageData->currentMaxThreshold = this->ui->Slider_maxThreshold->value();
-		// Spin-box edits can cross the other endpoint without a sliderMoved
-		// signal. Keep the interval valid for both input methods.
-		activeImageData->currentMinThreshold = std::min(
-			activeImageData->currentMinThreshold, activeImageData->currentMaxThreshold);
-		ui->Slider_minThreshold->setValue(activeImageData->currentMinThreshold);
-		ui->minThresholdSpinBox->setValue(activeImageData->currentMinThreshold);
+		int lower = ui->Slider_minThreshold->value();
+		int upper = ui->Slider_maxThreshold->value();
+		if (lower > upper)
+		{
+			if (sender() == ui->Slider_maxThreshold)
+				upper = lower;
+			else
+				lower = upper;
+			const QSignalBlocker blockMin(ui->Slider_minThreshold);
+			const QSignalBlocker blockMax(ui->Slider_maxThreshold);
+			ui->Slider_minThreshold->setValue(lower);
+			ui->Slider_maxThreshold->setValue(upper);
+			ui->minThresholdSpinBox->setValue(lower);
+			ui->maxThresholdSpinBox->setValue(upper);
+		}
+		if (activeImageData->currentMinThreshold == lower && activeImageData->currentMaxThreshold == upper)
+			return;
+		activeImageData->currentMinThreshold = lower;
+		activeImageData->currentMaxThreshold = upper;
 		markAppearanceDirty();
 		markDataPipelineDirty();
-	refreshViewer();
+		refreshViewer();
 	}
 }
 void OCTview3R::slotCheckMinThresholdSlider(int value)
@@ -1256,19 +1265,19 @@ void OCTview3R::slotDataFileDialogClosed(
 	vtkImageData* tmpData,
 	unsigned int spacingInMillimetresMask,
 	double displayScalarMinimum,
-	double displayScalarMaximum)
+	double displayScalarMaximum,
+	const ImportSource& source)
 {
-	openData->setEnabled(true);
-	if(openData->isValidData() && (tmpData != nullptr)){
+	if (tmpData != nullptr) {
 		const bool hadLoadedData = !documentModel.empty();
 		ImageData* data = &documentModel.create();
 		data->showObject	= true;
 		data->isVolume		= true;
 		data->isPolyData	= false;
 		data->typeName		= "Volume";
-		data->fileName		= openData->getFileName();
-		data->filePath		= openData->getFilePath();
-		data->dataFormat	= openData->getDataFormat();
+		data->fileName		= source.fileName;
+		data->filePath		= QFileInfo(source.fileName).absolutePath();
+		data->dataFormat	= source.volumeFormat;
 		data->zeroIsTransparent = data->dataFormat != DATA_OCT;
 		if (data->dataFormat == DATA_OCT)
 			data->typeName = "Thorlabs OCT";
@@ -1281,7 +1290,7 @@ void OCTview3R::slotDataFileDialogClosed(
 		data->depth			= dimensions[2];
 		data->bitsize = tmpData->GetScalarType() == VTK_FLOAT ? bitsizeType::BIT32FLOAT
 			: (tmpData->GetScalarSize() > 1 ? bitsizeType::BIT16 : bitsizeType::BIT8);
-		data->endian		= openData->getEndian();
+		data->endian		= source.endian;
 		data->minValue = static_cast<int>(
 			std::floor(displayScalarMinimum));
 		data->maxValue = static_cast<int>(
@@ -1293,12 +1302,6 @@ void OCTview3R::slotDataFileDialogClosed(
 		data->renderRgb = tmpData->GetNumberOfScalarComponents() >= 3;
 		if (data->renderRgb)
 			data->blendMode = 1; // Composite preserves dependent RGB components.
-		data->windowWidth = std::max(
-			1,
-			data->maxValue - data->minValue + 1);
-		data->windowLevel = static_cast<int>(std::round(
-			0.5 * (static_cast<double>(data->minValue) +
-				data->maxValue + 1.0)));
 		data->VOI[0]		= static_cast<double>(extent[0]);
 		data->VOI[1]		= static_cast<double>(extent[1] + 1);
 		data->VOI[2]		= static_cast<double>(extent[2]);
@@ -1324,23 +1327,20 @@ void OCTview3R::slotDataFileDialogClosed(
 		if(!hadLoadedData)
 			settings.firstFileLoaded = true;
 	refreshViewer();
-	}else if (tmpData != nullptr){
-		tmpData->Delete();
 	}
 }
-void OCTview3R::slotPolyFileDialogClosed(vtkPolyData* tmpPoly)
+void OCTview3R::slotPolyFileDialogClosed(vtkPolyData* tmpPoly, const ImportSource& source)
 {
-	openPoly->setEnabled(true);
-	if(openPoly->isValidData() && (tmpPoly != nullptr)){
+	if (tmpPoly != nullptr) {
 		const bool hadLoadedData = !documentModel.empty();
 		ImageData* data = &documentModel.create();
 		data->showObject	= true;
 		data->isVolume		= false;
 		data->isPolyData	= true;
 		data->typeName		= "PolyData";
-		data->fileName		= openPoly->getFileName();
-		data->filePath		= openPoly->getFilePath();
-		data->polyFormat	= openPoly->getPolyFormat();
+		data->fileName		= source.fileName;
+		data->filePath		= QFileInfo(source.fileName).absolutePath();
+		data->polyFormat	= source.polyFormat;
 		tmpPoly->GetBounds(data->VOI);
 		for (int i = 0; i < 6; ++i)
 			data->sourceVOI[i] = data->VOI[i];
@@ -1363,14 +1363,14 @@ void OCTview3R::slotPolyFileDialogClosed(vtkPolyData* tmpPoly)
 		if(!hadLoadedData)
 			settings.firstFileLoaded = true;
 	refreshViewer();
-	}else if (tmpPoly != nullptr){
-		tmpPoly->Delete();
 	}
 }
 void OCTview3R::slotProcessDataFile()
 {
 	// Snapshot the dialog before moving the worker. AutoConnection queues results
 	// back to this window; renderer/UI mutations must remain in the result slots.
+	if (openData->isLoading())
+		return;
 	if(openData->isValidData()){
 		openData->setLoading(true);
 		loading *worker = new loading(openData);
@@ -1398,6 +1398,8 @@ void OCTview3R::slotProcessPolyFile()
 	// Same lifecycle as the volume reader: finished schedules worker deletion and
 	// thread shutdown on both success and failure. Raw result pointers transfer
 	// one VTK reference, consumed by slotPolyFileDialogClosed().
+	if (openPoly->isLoading())
+		return;
 	if(openPoly->isValidData()){
 		openPoly->setLoading(true);
 		loading *worker = new loading(openPoly);
@@ -1558,7 +1560,7 @@ void OCTview3R::slotAutoWindow(bool value)
 	if (activeImageData && activeImageData->fileLoaded && activeImageData->isVolume) {
 		activeImageData->autoWindow = value;
 		if (value)
-			applyAutomaticWindowLevel();
+			updateWindowLevelControls();
 		markAppearanceDirty();
 		if (activeImageData->renderRgb)
 			markDataPipelineDirty();
@@ -1709,44 +1711,41 @@ void OCTview3R::slotApplyRanges()
 	double requestedVOI[6] = {};
 	for (int axis = 0; axis < 3; ++axis)
 	{
-		requestedVOI[2 * axis] = cropVoxelIndex(
-			*activeImageData, axis, requestedDisplayRange[2 * axis]);
-		requestedVOI[2 * axis + 1] = cropVoxelIndex(
-			*activeImageData, axis, requestedDisplayRange[2 * axis + 1]);
+		for (int side = 0; side < 2; ++side)
+		{
+			const int i = 2 * axis + side;
+			const double source = activeImageData->sourceVOI[i];
+			const double value = requestedDisplayRange[i];
+			// A rounded display endpoint still denotes the exact mesh boundary.
+			requestedVOI[i] = activeImageData->isPolyData &&
+				std::abs(value - source) <= 0.5 * meshResolution + 1e-12
+				? source : cropVoxelIndex(*activeImageData, axis, value);
+		}
 	}
-	const bool ordered =
-		requestedVOI[0] < requestedVOI[1] &&
-		requestedVOI[2] < requestedVOI[3] &&
-		requestedVOI[4] < requestedVOI[5];
-	const double boundaryTolerance =
-		activeImageData->isPolyData ? 0.0001 : 0.0;
-	bool insideSource = true;
 	for (int i = 0; i < 6; i += 2)
 	{
-		insideSource = insideSource &&
-			requestedVOI[i] >=
-				activeImageData->sourceVOI[i] - boundaryTolerance &&
-			requestedVOI[i + 1] <=
-				activeImageData->sourceVOI[i + 1] + boundaryTolerance;
+		const double lower = activeImageData->sourceVOI[i];
+		const double upper = activeImageData->sourceVOI[i + 1];
+		if (activeImageData->isPolyData && upper - lower < meshResolution)
+		{
+			requestedVOI[i] = lower;
+			requestedVOI[i + 1] = upper;
+			continue;
+		}
+		if (requestedVOI[i] >= requestedVOI[i + 1] ||
+			requestedVOI[i] < lower || requestedVOI[i + 1] > upper)
+		{
+			QMessageBox::information(this, tr("Invalid ranges"),
+				tr("Each crop must have positive width and remain inside the source extent."));
+			return;
+		}
 	}
-	if (!ordered || !insideSource)
-	{
-		QMessageBox::information(
-			this,
-			tr("Invalid ranges"),
-			tr("Each range must contain at least one voxel after rounding and remain inside the source extent."));
-		return;
-	}
+	commitRanges(requestedVOI);
+}
 
-	for (int i = 0; i < 6; i += 2)
-	{
-		activeImageData->VOI[i] = std::max(
-			requestedVOI[i],
-			activeImageData->sourceVOI[i]);
-		activeImageData->VOI[i + 1] = std::min(
-			requestedVOI[i + 1],
-			activeImageData->sourceVOI[i + 1]);
-	}
+void OCTview3R::commitRanges(const double bounds[6])
+{
+	std::copy_n(bounds, 6, activeImageData->VOI);
 	// Reflect the actual voxel boundaries selected after rounding back in the
 	// micrometre controls so the displayed crop always matches VTK's VOI.
 	QDoubleSpinBox* rangeControls[6] = {
@@ -1795,7 +1794,7 @@ void OCTview3R::slotRangesEdited()
 				*activeImageData, axis, activeImageData->VOI[index]);
 			const int decimals = cropAxisIsCalibrated(*activeImageData, axis)
 				? 2
-				: (activeImageData->isPolyData ? 4 : 0);
+				: (activeImageData->isPolyData ? meshDecimals : 0);
 			const double displayTolerance =
 				0.5 * std::pow(10.0, -decimals) + 1e-12;
 			changed = changed ||
@@ -1809,19 +1808,7 @@ void OCTview3R::slotResetRanges()
 {
 	if (!activeImageData || !activeImageData->fileLoaded)
 		return;
-	QDoubleSpinBox* rangeControls[6] = {
-		ui->x0DoubleSpinBox, ui->x1DoubleSpinBox,
-		ui->y0DoubleSpinBox, ui->y1DoubleSpinBox,
-		ui->z0DoubleSpinBox, ui->z1DoubleSpinBox
-	};
-	for (int axis = 0; axis < 3; ++axis)
-	{
-		rangeControls[2 * axis]->setValue(cropDisplayValue(
-			*activeImageData, axis, activeImageData->sourceVOI[2 * axis]));
-		rangeControls[2 * axis + 1]->setValue(cropDisplayValue(
-			*activeImageData, axis, activeImageData->sourceVOI[2 * axis + 1]));
-	}
-	slotApplyRanges();
+	commitRanges(activeImageData->sourceVOI);
 }
 
 void OCTview3R::slotResetObjectTransform()
@@ -1997,6 +1984,7 @@ void OCTview3R::slotSetColorMode(int index)
 		}
 	}
 	activeImageData->renderRgb = requestedRgb;
+	updateWindowLevelControls();
 	activeImageData->changePlaneInput = true;
 	updateColorModeControls();
 	updateMetadata();

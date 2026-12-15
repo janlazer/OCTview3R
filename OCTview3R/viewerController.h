@@ -53,6 +53,8 @@ public:
 		const DocumentModel& documents,
 		ImageData* activeDocument,
 		const Settings& settings);
+	/// Moving a non-selected plane must not change the active tab or its annotations.
+	void refreshPlane(ImageData& owner, const Settings& settings);
 	/// Disable plane observers/interactor and remove props before destroying the document.
 	void detach(ImageData& document);
 	/// Detach all documents and hide decorations; does not delete model-owned data.

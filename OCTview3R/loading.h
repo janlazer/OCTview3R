@@ -18,6 +18,16 @@ class vtkObject;
 Q_DECLARE_METATYPE(vtkImageData*)
 Q_DECLARE_METATYPE(vtkPolyData*)
 
+// Bundled with each queued result, never looked up from a reusable GUI dialog.
+struct ImportSource
+{
+	QString fileName;
+	dataType volumeFormat = DATA_UNDEF;
+	polyType polyFormat = POLY_UNDEF;
+	endianType endian = ENDIAN_UNDEF;
+};
+Q_DECLARE_METATYPE(ImportSource)
+
 /**
  * @brief One-shot file reader moved from the GUI thread to a QThread.
  *
@@ -53,9 +63,10 @@ signals:
 		vtkImageData* data,
 		unsigned int spacingInMillimetresMask,
 		double displayScalarMinimum,
-		double displayScalarMaximum);
+		double displayScalarMaximum,
+		const ImportSource& source);
 	/// Deliver geometry with the same single-owner transfer-reference contract as dataLoaded.
-	void polyLoaded(vtkPolyData* poly);
+	void polyLoaded(vtkPolyData* poly, const ImportSource& source);
 	void failed(const QString& message);
 	/// Terminal notification, including failures; this is not a cancellation acknowledgement.
 	void finished();

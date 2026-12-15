@@ -1,31 +1,44 @@
 // Exercises the production pipeline and Qt controls, using only synthetic data.
 #include "../OCTview3R/OCTview3R.h"
+#include "../OCTview3R/loading.h"
 #include "../OCTview3R/volumePipeline.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QDoubleSpinBox>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
 #include <QGroupBox>
+#include <QImage>
+#include <QKeyEvent>
+#include <QProgressBar>
+#include <QPushButton>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTimer>
+#include <QWheelEvent>
 #include <vtkColorTransferFunction.h>
+#include <vtkCommand.h>
+#include <vtkCubeSource.h>
 #include <vtkImageAppendComponents.h>
 #include <vtkImageData.h>
 #include <vtkImageMapToColors.h>
 #include <vtkImagePlaneWidget.h>
 #include <vtkImageThreshold.h>
 #include <vtkPiecewiseFunction.h>
+#include <vtkPlane.h>
+#include <vtkPolyDataMapper.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderWindowInteractor.h>
 #include <vtkRenderer.h>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
+#include <limits>
 
 namespace {
 int checks = 0;
@@ -203,14 +216,206 @@ void pipelineTests()
     update();
     near(data.opacityFun->GetValue(150), 0.5, "RGB to grayscale restores soft ramp");
     require(data.threshold->GetOutput()->GetNumberOfScalarComponents() == 1, "RGB to grayscale scalar output");
+
+    data.image = gradient(VTK_UNSIGNED_SHORT, 3);
+    for (int z = 0; z < 2; ++z)
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 256; ++x)
+                for (int c = 0; c < 3; ++c)
+                    data.image->SetScalarComponentFromDouble(x, y, z, c, x * (c == 0 ? 16 : c == 1 ? 8 : 0));
+    data.renderRgb = data.autoWindow = true;
+    data.currentMinThreshold = 0;
+    data.currentMaxThreshold = data.maxValue = 4095;
+    update();
+    data.rgbaVolume->Update();
+    auto* high = data.rgbaVolume->GetOutput();
+    near(high->GetScalarComponentAsDouble(200, 0, 0, 0), 200, "shared high-bit RGB gain: red");
+    near(high->GetScalarComponentAsDouble(200, 0, 0, 1), 100, "shared high-bit RGB gain: green");
 }
 
 class TestWindow : public OCTview3R {
 public:
+    using OCTview3R::documents;
+    using OCTview3R::slotShowPlane;
+    using OCTview3R::slotPolyFileDialogClosed;
     using OCTview3R::slotDataFileDialogClosed;
     using OCTview3R::slotSetImageData;
     using OCTview3R::slotSetThreshold;
 };
+
+void sendKey(QWidget* target, int key)
+{
+    QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
+    QApplication::sendEvent(target, &event);
+}
+
+template<class Dialog> void dialogTests(Dialog& dialog)
+{
+    dialog.setAttribute(Qt::WA_DontShowOnScreen);
+    dialog.showDialog();
+    sendKey(&dialog, Qt::Key_Escape);
+    require(!dialog.isVisible(), "Escape closes idle dialog");
+    dialog.showDialog();
+    require(dialog.isVisible(), "dialog reopens after Escape");
+    dialog.setLoading(true);
+    dialog.updateProgress(37);
+    dialog.showDialog();
+    sendKey(&dialog, Qt::Key_Escape);
+    require(dialog.isVisible() && dialog.isLoading(), "Escape cannot abandon active import");
+    require(!dialog.template findChild<QPushButton*>("openFileButton")->isEnabled(),
+        "reopening busy dialog cannot unlock file selection");
+    require(dialog.template findChild<QProgressBar*>("progressBar")->value() == 37,
+        "reopening busy dialog preserves progress");
+    dialog.setLoading(false);
+    dialog.reject();
+}
+
+void setInput(OpenData& dialog, const QString& file)
+{
+    require(QMetaObject::invokeMethod(&dialog, "fileAttributes", Qt::DirectConnection,
+        Q_ARG(QString, file), Q_ARG(QString, QString())) && dialog.isValidData(), "select fixture");
+}
+
+void rawTests(TestWindow& window, OpenData& dialog, const QString& output)
+{
+    const QString path = output + "/raw-size.raw";
+    auto writeRaw = [&](int size) {
+        QFile f(path);
+        require(f.open(QIODevice::WriteOnly) && f.write(QByteArray(size, 'a')) == size, "write RAW fixture");
+    };
+    writeRaw(32);
+    setInput(dialog, path);
+    auto dimensions = [&](int n) {
+        for (auto* name : {"spinBox_width", "spinBox_height", "spinBox_depth"})
+            dialog.findChild<QSpinBox*>(name)->setValue(n);
+    };
+    auto expectRejected = [&] {
+        loading reader(&dialog);
+        int failures = 0, successes = 0, finished = 0;
+        QObject::connect(&reader, &loading::failed, [&](const QString&) { ++failures; });
+        QObject::connect(&reader, &loading::dataLoaded, [&](vtkImageData* image) { ++successes; image->Delete(); });
+        QObject::connect(&reader, &loading::finished, [&] { ++finished; });
+        reader.loadData();
+        require(!successes && failures == 1 && finished == 1, "reject RAW once, without an image");
+    };
+    dimensions(16);
+    expectRejected(); // 32 instead of 4096 bytes
+    dimensions(std::numeric_limits<int>::max());
+    expectRejected(); // overflow, no allocation
+    dimensions(16);
+    writeRaw(4097);
+    expectRejected();
+    writeRaw(4096);
+    dialog.findChild<QComboBox*>("comboBox_bitsize")->setCurrentIndex(BIT16);
+    expectRejected();
+    dialog.findChild<QComboBox*>("comboBox_bitsize")->setCurrentIndex(BIT8);
+    dialog.showDialog();
+    const int count = window.documents().size();
+    window.slotProcessDataFile();
+    dialog.showDialog();
+    require(dialog.isLoading(), "reopen cannot release active worker");
+    window.slotProcessDataFile(); // duplicate start must not enqueue a second reader
+    // Simulate a later dialog selection before delivery of the queued result.
+    setInput(dialog, output + "/channels.tif");
+    QElapsedTimer timer;
+    timer.start();
+    while (dialog.isLoading() && timer.elapsed() < 5000)
+        QApplication::processEvents(QEventLoop::AllEvents, 25);
+    require(!dialog.isLoading() && window.documents().size() == count + 1, "one import, one document");
+    auto* data = window.documents().active();
+    require(data->fileName == path && data->dataFormat == DATA_RAW && data->depth == 16,
+        "queued RAW import retains original source and dimensions");
+    near(data->image->GetScalarComponentAsDouble(15, 15, 15, 0), 97, "actual last RAW byte");
+}
+
+void movePlane(ImageData& data, int index)
+{
+    const int axis = data.planeWidget->GetPlaneOrientation();
+    require(axis >= 0 && axis < 3 && data.planeWidget->GetEnabled(), "active plane widget");
+    data.planeWidget->SetSliceIndex(index);
+    data.planeWidget->InvokeEvent(vtkCommand::InteractionEvent);
+    near(data.planeWidget->GetOrigin()[axis], index, "widget moved");
+    near(data.clipPlane->GetOrigin()[axis], index, "owning volume follows widget");
+}
+
+void cropTests(TestWindow& window)
+{
+    auto cube = vtkSmartPointer<vtkCubeSource>::New();
+    cube->SetBounds(0, 1, 0, 1, 0, 1);
+    auto addCube = [&] {
+        cube->Update();
+        auto poly = vtkPolyData::New();
+        poly->DeepCopy(cube->GetOutput());
+        window.slotPolyFileDialogClosed(poly, ImportSource{"cube.vtk", DATA_UNDEF, POLY_VTK});
+        return window.documents().active();
+    };
+    auto* data = addCube();
+    auto* apply = window.findChild<QPushButton*>("pushButton_render");
+    auto* reset = window.findChild<QPushButton*>("resetRangesButton");
+    window.findChild<QDoubleSpinBox*>("x0DoubleSpinBox")->setValue(0.25);
+    window.findChild<QDoubleSpinBox*>("x1DoubleSpinBox")->setValue(0.75);
+    apply->click();
+    data->polyMapper->Update();
+    auto* cropped = data->polyMapper->GetInput();
+    require(cropped->GetNumberOfCells() > 0, "box crossing faces with all vertices outside retains geometry");
+    near(cropped->GetBounds()[0], 0.25, "clip lower plane");
+    near(cropped->GetBounds()[1], 0.75, "clip upper plane");
+    require(data->poly->GetNumberOfCells() == 6, "source geometry is unmodified");
+    cube->SetBounds(0, 1.23454, 0, 1, 0, 1);
+    data = addCube();
+    window.findChild<QDoubleSpinBox*>("y0DoubleSpinBox")->setValue(0.25);
+    apply->click();
+    require(data->VOI[1] == data->sourceVOI[1], "unaltered mesh bound is exact");
+    reset->click();
+    data->polyMapper->Update();
+    require(data->VOI[1] == data->sourceVOI[1], "Full range bypasses widget rounding");
+    require(data->polyMapper->GetInput()->GetNumberOfCells() == 6, "Full range restores all faces");
+}
+
+void rgbTests(TestWindow& window, OpenData& dialog, const QString& output)
+{
+    auto* color = window.findChild<QComboBox*>("comboBox_colorMode");
+    auto* width = window.findChild<QSpinBox*>("windowWidthSpinBox");
+    auto* maximum = window.findChild<QSpinBox*>("maxThresholdSpinBox");
+    const QString file = output + "/channels.tif";
+    for (bool blueOnly : {false, true}) {
+        const QColor sample = blueOnly ? QColor(0, 0, 180) : QColor(200, 100, 0);
+        QImage image(16, 16, QImage::Format_RGB888);
+        image.fill(sample);
+        for (int y = 0; y < image.height(); ++y)
+            image.setPixelColor(0, y, Qt::black);
+        require(image.save(file), "write RGB TIFF with Qt");
+        setInput(dialog, file);
+        loading reader(&dialog);
+        const int before = window.documents().size();
+        QObject::connect(&reader, &loading::dataLoaded,
+            [&](vtkImageData* img, unsigned mask, double lo, double hi, const ImportSource& source) {
+                window.slotDataFileDialogClosed(img, mask, lo, hi, source);
+            });
+        reader.loadData();
+        require(window.documents().size() == before + 1, "production RGB TIFF import");
+        auto* data = window.documents().active();
+        require(data->renderRgb && data->maxValue == (blueOnly ? 19 : 119),
+            "luminance threshold accounts for every RGB component");
+        require(width->value() == 256 && maximum->value() == data->maxValue, "independent window and threshold");
+        data->rgbaVolume->Update();
+        auto* rgba = data->rgbaVolume->GetOutput();
+        const int expected[] = {sample.red(), sample.green(), sample.blue()};
+        for (int c = 0; c < 3; ++c)
+            near(rgba->GetScalarComponentAsDouble(1, 0, 0, c),
+                expected[c], "automatic RGB preserves channel");
+        near(rgba->GetScalarComponentAsDouble(0, 0, 0, 3), 0, "black is transparent");
+        near(rgba->GetScalarComponentAsDouble(1, 0, 0, 3), 255, "nonblack is visible");
+        color->setCurrentIndex(0);
+        require(width->value() == data->maxValue + 1, "grayscale uses luminance window");
+        color->setCurrentIndex(1);
+        require(width->value() == 256, "return to RGB restores neutral window");
+        maximum->setValue(data->maxValue - 1);
+        data->rgbaVolume->Update();
+        near(data->rgbaVolume->GetOutput()->GetScalarComponentAsDouble(1, 0, 0, 3), 0,
+            "threshold still rejects by luminance");
+    }
+}
 
 void uiTests(QApplication& app, const QString& output)
 {
@@ -237,7 +442,8 @@ void uiTests(QApplication& app, const QString& output)
     require(loader->isValidData(), "synthetic selection accepted");
     auto image = gradient();
     image->Register(nullptr); // load callback consumes one reference
-    window.slotDataFileDialogClosed(image, 0, 0, 255);
+    const ImportSource source{fixture, DATA_RAW, POLY_UNDEF, LITTLE};
+    window.slotDataFileDialogClosed(image, 0, 0, 255, source);
     auto* palette = window.findChild<QCheckBox*>("checkBox_adjustColormap");
     auto* automatic = window.findChild<QCheckBox*>("checkBox_autoWindow");
     auto* smooth = window.findChild<QCheckBox*>("checkBox_smoothOpacity");
@@ -254,7 +460,6 @@ void uiTests(QApplication& app, const QString& output)
     require(!automatic->isChecked() && palette->isChecked(), "manual W/L disables only Auto window");
     minimum->setValue(100);
     maximum->setValue(200);
-    window.slotSetThreshold();
     require(width->value() == 128 && level->value() == 96, "UI threshold preserves manual W/L");
     palette->click();
     require(width->value() == 128 && level->value() == 96, "palette toggle preserves manual W/L");
@@ -265,17 +470,15 @@ void uiTests(QApplication& app, const QString& output)
     require(!smooth->isChecked(), "uniform opacity selectable");
     auto second = gradient(VTK_UNSIGNED_SHORT);
     second->Register(nullptr);
-    window.slotDataFileDialogClosed(second, 0, 0, 65535);
+    window.slotDataFileDialogClosed(second, 0, 0, 65535, source);
     require(palette->isChecked() && automatic->isChecked() && smooth->isChecked(), "second dataset independent defaults");
     require(width->value() == 65536, "16-bit UI window range");
     tabs->setCurrentIndex(0);
     require(!palette->isChecked() && automatic->isChecked() && !smooth->isChecked(), "dataset settings restored");
     require(minimum->value() == 100 && maximum->value() == 200, "dataset thresholds restored");
     minimum->setValue(220);
-    window.slotSetThreshold();
     require(minimum->value() <= maximum->value(), "spin-box interval cannot invert");
     minimum->setValue(100);
-    window.slotSetThreshold();
     palette->click();
     smooth->click();
 
@@ -287,10 +490,51 @@ void uiTests(QApplication& app, const QString& output)
 
     auto rgb = gradient(VTK_UNSIGNED_CHAR, 3);
     rgb->Register(nullptr);
-    window.slotDataFileDialogClosed(rgb, 0, 0, 255);
+    window.slotDataFileDialogClosed(rgb, 0, 0, 255, source);
     require(!palette->isEnabled() && !smooth->isEnabled() && automatic->isEnabled(), "RGB controls have accurate availability");
     tabs->setCurrentIndex(0);
     require(palette->isEnabled() && smooth->isEnabled(), "grayscale controls re-enabled");
+    auto* lower = window.findChild<QSlider*>("Slider_minThreshold");
+    auto* upper = window.findChild<QSlider*>("Slider_maxThreshold");
+    auto& a = *window.documents().at(0);
+    sendKey(lower, Qt::Key_Right);
+    sendKey(upper, Qt::Key_Left);
+    require(minimum->value() == 101 && maximum->value() == 199, "arrow keys change both controls");
+    require(a.currentMinThreshold == 101 && a.currentMaxThreshold == 199, "arrow keys commit model");
+    near(a.threshold->GetOutput()->GetScalarComponentAsDouble(100, 0, 0, 0), 0, "key updates filtering");
+    lower->triggerAction(QAbstractSlider::SliderPageStepAdd);
+    require(a.currentMinThreshold == 101 + lower->pageStep(), "page step commits threshold");
+    lower->setSliderDown(true);
+    lower->setSliderPosition(125);
+    require(a.currentMinThreshold != 125 && minimum->value() == 125, "drag previews only");
+    lower->setSliderDown(false);
+    require(a.currentMinThreshold == 125, "release commits threshold");
+    QWheelEvent wheel(QPointF(1, 1), QPointF(1, 1), QPoint(), QPoint(0, 120),
+        Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(lower, &wheel);
+    require(a.currentMinThreshold == lower->value() && lower->value() != 125, "mouse wheel commits threshold");
+    minimum->setValue(125);
+    sendKey(upper, Qt::Key_Home);
+    require(a.currentMaxThreshold == 125 && maximum->value() == 125, "upper endpoint cannot cross lower");
+    maximum->setValue(199);
+    window.slotShowPlane(true);
+    movePlane(a, 3);
+    tabs->setCurrentIndex(1);
+    movePlane(a, 5);
+    require(window.documents().activeIndex() == 1, "inactive widget does not steal tab");
+    window.slotShowPlane(true);
+    window.slotShowPlane(false);
+    tabs->setCurrentIndex(0);
+    require(minimum->value() == 125 && maximum->value() == 199, "threshold survives switching tabs");
+    movePlane(a, 7);
+    cropTests(window);
+    movePlane(a, 8);
+    tabs->setCurrentIndex(0);
+    window.slotShowPlane(false);
+    dialogTests(*loader);
+    dialogTests(*window.findChild<OpenPoly*>());
+    rgbTests(window, *loader, output);
+    rawTests(window, *loader, output);
 }
 }
 
@@ -307,7 +551,7 @@ int main(int argc, char** argv)
     try {
         pipelineTests();
         uiTests(app, output);
-        std::printf("PASS: %d threshold, palette, window, plane, RGB and UI checks.\n", checks);
+        std::printf("PASS: %d viewer regression checks.\n", checks);
         return 0;
     } catch (const std::exception& error) {
         std::printf("FAIL after %d checks: %s\n", checks, error.what());
