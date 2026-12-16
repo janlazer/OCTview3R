@@ -7,9 +7,13 @@
 #include "../OCTview3R/opendata.h"
 #include <QApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QSettings>
 #include <vtkCamera.h>
 #include <vtkImageData.h>
+#include <vtkImageAppendComponents.h>
+#include <vtkPointData.h>
+#include <vtkDataArray.h>
 #include <vtkImageMapToColors.h>
 #include <vtkImagePlaneWidget.h>
 #include <vtkObjectFactory.h>
@@ -180,8 +184,6 @@ void syntheticTests(RenderLog* log, int components)
         for (int blend = 0; blend < 4; ++blend) {
             scene.data.blendMode = blend;
             const double contrast = scene.render();
-            // Scalar MaxIP applies the soft alpha ramp once; its small cube is
-            // intentionally fainter than opaque RGB, but must not disappear.
             if (blend <= 1) require(contrast > 0.1, "MaxIP/composite volume must remain visible");
         }
     }
@@ -251,6 +253,80 @@ void octCompositeTest(RenderLog* log)
     std::puts("PASS: OCT composite density, coordinate scale, opacity and threshold masking.");
 }
 
+// A dim foreground and a bright rear layer distinguish genuine composite
+// rendering from a maximum projection, even when both frames are non-empty.
+void layeredVolumeTest(RenderLog* log, int channels)
+{
+    auto image = vtkSmartPointer<vtkImageData>::New();
+    image->SetDimensions(32, 32, 32);
+    image->SetSpacing(0.003, 0.003, 0.003);
+    image->AllocateScalars(VTK_UNSIGNED_CHAR, channels);
+    for (int z = 0; z < 32; ++z)
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 32; ++x)
+                for (int c = 0; c < channels; ++c)
+                    image->SetScalarComponentFromDouble(x, y, z, c, z >= 16 ? 80 : 240);
+    Scene scene(image, log);
+    scene.data.dataFormat = DATA_TIFF;
+    scene.data.spacingInMillimetresMask = 7;
+    scene.data.adjustColormap = false;
+    scene.renderer->SetBackground(0, 0, 0);
+    scene.renderer->SetUseDepthPeeling(true);
+    scene.renderer->SetUseDepthPeelingForVolumes(true);
+    scene.update();
+    scene.renderer->ResetCamera();
+    for (int mode : {0, 1, 0}) {
+        scene.data.blendMode = mode;
+        for (double alpha : {1., 0.99, 0.50, 0.}) {
+            scene.data.objectOpacity = alpha;
+            scene.data.appearanceDirty = true;
+            scene.pipeline.update(scene.data, scene.settings, scene.renderer, scene.interactor);
+            scene.window->Render();
+            const double level = scene.centerIntensity();
+            const double expected = mode == 0 ? 240 * alpha : alpha == 0 ? 0 : 80;
+            require(std::abs(level * 255 - expected) < 5,
+                "MaxIP must choose the brightest sample; composite must retain the front layer at 99%");
+        }
+    }
+    scene.data.objectOpacity = 1;
+    scene.data.currentMaxThreshold = 150;
+    scene.render();
+    require(std::abs(scene.centerIntensity() * 255 - 80) < 5,
+        "MaxIP must find the next accepted sample when the brightest is excluded");
+    scene.data.currentMaxThreshold = 255;
+    scene.data.blendMode = 1;
+    scene.data.currentMinThreshold = 100;
+    scene.render();
+    if (channels >= 3)
+        require(scene.data.rgbaVolume->GetOutput()->GetNumberOfScalarComponents() == 4,
+            "mode changes must keep exactly four dependent components");
+    require(std::abs(scene.centerIntensity() * 255 - 240) < 5,
+        "raising Min in composite must reveal the bright rear layer");
+    auto* volume = scene.data.volumeMapper->GetInput();
+    const auto modified = volume->GetMTime();
+    auto* buffer = volume->GetPointData()->GetScalars();
+    scene.data.currentMinThreshold = 0;
+    scene.data.autoWindow = false;
+    scene.data.windowWidth = 128;
+    scene.data.windowLevel = 96;
+    scene.render();
+    require(std::abs(scene.centerIntensity() * 255 - 96) < 6,
+        "window/level must change colour without changing voxel visibility");
+    require(scene.data.volumeMapper->GetInput() == volume && volume->GetMTime() == modified &&
+        volume->GetPointData()->GetScalars() == buffer, "threshold/window should reuse the volume texture input");
+    scene.data.currentMaxThreshold = 70;
+    scene.render();
+    require(scene.centerIntensity() < 0.02, "composite upper cutoff must hide both layers");
+    scene.data.autoWindow = true;
+    scene.data.currentMaxThreshold = 255;
+    scene.data.currentMinThreshold = 0;
+    scene.data.objectOpacity = 0.05;
+    scene.render();
+    require(scene.centerIntensity() > 0.33 && scene.centerIntensity() < 0.65,
+        "low per-voxel opacity must blend front and back instead of selecting the maximum");
+    std::printf("PASS: %d-component layered MaxIP, composite, opacity, window and thresholds.\n", channels);
+}
+
 void localVolumeTest(const QString& path, RenderLog* log)
 {
     OpenData dialog;
@@ -277,10 +353,35 @@ void localVolumeTest(const QString& path, RenderLog* log)
     Scene scene(image, log);
     scene.window->SetSize(640, 640);
     scene.data.dataFormat = dialog.getDataFormat();
+    scene.data.spacingInMillimetresMask = calibration;
     scene.data.zeroIsTransparent = scene.data.dataFormat != DATA_OCT;
     scene.data.minValue = scene.data.currentMinThreshold = static_cast<int>(std::floor(minimum));
     scene.data.maxValue = scene.data.currentMaxThreshold = static_cast<int>(std::ceil(maximum));
     scene.frame();
+    scene.renderer->SetUseDepthPeeling(true);
+    scene.renderer->SetUseDepthPeelingForVolumes(true);
+    scene.renderer->SetMaximumNumberOfPeels(100);
+    scene.renderer->SetOcclusionRatio(0.1);
+    scene.window->Render();
+    for (int i = 0; i < 4; ++i) {
+        auto& data = scene.data;
+        const int range = std::max(1, data.maxValue - data.minValue);
+        data.autoWindow = false;
+        data.windowWidth = (i == 0 ? range * 3 / 4 : range);
+        data.windowLevel = data.minValue + range / 2;
+        data.currentMinThreshold = data.minValue + (i == 2 ? range / 4 : 0);
+        data.appearanceDirty = true;
+        data.dataPipelineDirty = data.renderRgb || i >= 2;
+        QElapsedTimer clock;
+        clock.start();
+        scene.pipeline.update(data, scene.settings, scene.renderer, scene.interactor);
+        const auto updateMs = clock.elapsed();
+        scene.window->Render();
+        scene.centerIntensity(); // read pixels to wait for the GPU
+        std::printf("%s: pipeline %lld ms, render %lld ms\n",
+            i >= 2 ? "Min threshold" : "Window", updateMs, clock.elapsed() - updateMs);
+    }
+    scene.data.autoWindow = true;
     for (int pass = 0; pass < 3; ++pass) {
         scene.data.renderRgb = image->GetNumberOfScalarComponents() >= 3 && pass != 1;
         for (int blend = 0; blend < 2; ++blend) {
@@ -320,6 +421,9 @@ int main(int argc, char** argv)
         syntheticTests(log, 4);
         syntheticTests(log, 3);
         syntheticTests(log, 1);
+        layeredVolumeTest(log, 1);
+        layeredVolumeTest(log, 3);
+        layeredVolumeTest(log, 4);
         octCompositeTest(log);
         if (app.arguments().size() > 1) localVolumeTest(app.arguments().at(1), log);
         require(log->errors == 0, "VTK errors during cleanup");

@@ -56,8 +56,11 @@ interpreted as a colour-preserving view of every voxel.
 
 ### Scalar volumes: separate visibility and appearance
 
-The cropped image passes through `vtkImageThreshold`. Accepted voxels retain
-their source scalar values; rejected voxels become zero in the derived output
+Composite and MaxIP with an unrestricted upper threshold reuse the cropped
+scalar volume and apply cutoffs in the opacity table. Limiting the MaxIP upper
+threshold requires filtering first, so that a brighter rejected sample cannot
+hide a valid one behind it. The plane also uses `vtkImageThreshold`. Accepted
+voxels retain their source scalar values; rejected voxels become zero in the derived output
 for ordinary image inputs. Thorlabs dB input instead uses `minValue - 1`, outside
 its complete source range, because a measured value of 0 dB is not black.
 The source image and file are not overwritten. Colour and opacity transfer
@@ -79,13 +82,15 @@ negative intensities. A single accepted intensity uses
 uniform opacity. The ramp changes per-sample opacity, not an anatomical boundary;
 compositing through multiple samples also affects the final appearance.
 
-For Thorlabs OCT **Composite** rendering, `ScalarOpacityUnitDistance` is the
+Uniform opacity is the default. Composite samples the nearest voxel in that
+mode to avoid interpolating an opaque shell at the edge of a mask.
+For all **Composite** inputs, `ScalarOpacityUnitDistance` is the
 smallest finite, positive input voxel spacing. VTK otherwise accumulates the
 transfer-function opacity over one scene unit (1 mm for calibrated volumes),
 which makes a sub-mm OCT slab unintentionally translucent. This voxel-relative
 choice is independent of crop extent and the renderer's sampling rate. It does
-not change dB scalars, geometry, or the smooth-opacity ramp. Other inputs and
-blend modes explicitly retain the legacy distance of 1; slice-plane mapping is
+not change dB scalars, geometry, or the smooth-opacity ramp. Other blend
+modes explicitly retain the legacy distance of 1; slice-plane mapping is
 separate. See the [VTK 8.2 volume-property documentation](https://vtk.org/doc/nightly/release/8.2/html/classvtkVolumeProperty.html).
 GPU tests compare the same dB cube at unit and micrometre spacing and measure
 background transmission; merely checking for a non-empty image is insufficient.
@@ -98,12 +103,14 @@ substitutes for inspecting the original intensity slices.
 
 ### RGB volumes and slice planes
 
-The RGB branch extracts the first three components. `vtkImageLuminance` supplies
-the intensity used to threshold a binary alpha mask. A common window/level
-mapping adjusts all three colour channels, which are assembled with that mask
-into an RGBA image for dependent-component rendering. Input alpha from a fourth
-component is replaced, not preserved. Smooth scalar-opacity ramping does not
-apply to this RGB mask; the interface disables that control in RGB mode.
+The RGB branch extracts the first three components and replaces any source
+alpha with a `vtkImageLuminance` rank. VTK 8.2 MaxIP compares that fourth
+component. A constant binary mask would tie all accepted samples. The opacity
+table uses the fixed byte range 0–255 and applies uniform opacity to accepted
+values. High-depth inputs are thresholded at source precision before ranking
+in 8 bits. Without a plane, 8-bit RGB window/level uses the mapper's final
+colour controls to avoid rebuilding the texture. A plane requires the shared
+windowed RGB image before masking. Smooth opacity is disabled in RGB mode.
 The automatic colour window is independent of the luminance extrema: it
 preserves 8-bit components and uses the joint channel peak for higher bit depths.
 

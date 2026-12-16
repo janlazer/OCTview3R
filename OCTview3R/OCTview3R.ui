@@ -1528,6 +1528,9 @@ QLabel#versionLabel { color: #68d4e4; }</string>
             </item>
             <item row="0" column="1">
              <widget class="QComboBox" name="comboBox_blendMode">
+              <property name="toolTip">
+               <string>MaxIP: show the highest accepted intensity along each ray. Composite: blend accepted voxels from front to back using Opacity per voxel.</string>
+              </property>
               <item>
                <property name="text">
                 <string>MaxIP</string>
@@ -1834,6 +1837,9 @@ QLabel#versionLabel { color: #68d4e4; }</string>
          </item>
          <item row="3" column="3">
           <widget class="QSpinBox" name="windowWidthSpinBox">
+           <property name="keyboardTracking">
+            <bool>false</bool>
+           </property>
            <property name="minimum">
             <number>1</number>
            </property>
@@ -1867,6 +1873,9 @@ QLabel#versionLabel { color: #68d4e4; }</string>
          </item>
          <item row="4" column="3">
           <widget class="QSpinBox" name="windowLevelSpinBox">
+           <property name="keyboardTracking">
+            <bool>false</bool>
+           </property>
            <property name="maximum">
             <number>255</number>
            </property>
@@ -2690,13 +2699,13 @@ QLabel#versionLabel { color: #68d4e4; }</string>
          <item row="2" column="1" colspan="2">
           <widget class="QCheckBox" name="checkBox_smoothOpacity">
            <property name="toolTip">
-            <string>Grayscale volumes: fade linearly from transparent at Min to the selected opacity at Max. Off: use uniform opacity with a hard cutoff. Source zero stays transparent in 3D; slice planes keep opaque black pixels. RGB keeps its luminance mask.</string>
+            <string>Off: apply the same opacity to all accepted voxels. On: fade from transparent at Min to the selected opacity at Max. Source black stays transparent in 3D; 0 dB is a valid OCT value. Slice planes keep opaque black pixels.</string>
            </property>
            <property name="text">
             <string>Smooth opacity (Min to Max)</string>
            </property>
            <property name="checked">
-            <bool>true</bool>
+            <bool>false</bool>
            </property>
           </widget>
          </item>

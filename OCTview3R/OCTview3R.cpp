@@ -362,8 +362,6 @@ OCTview3R::OCTview3R()
 	connect(this->ui->Slider_minThreshold, SIGNAL(sliderReleased()), this, SLOT(slotSetThreshold()));
 	connect(this->ui->Slider_maxThreshold, SIGNAL(sliderReleased()), this, SLOT(slotSetThreshold()));
 	connect(this->ui->Slider_objectOpacity, SIGNAL(valueChanged(int)), this, SLOT(slotSetObjectOpacity(int)));
-	connect(this->ui->Slider_windowWidth, SIGNAL(valueChanged(int)), this, SLOT(slotSetWindowWidth(int)));
-	connect(this->ui->Slider_windowLevel, SIGNAL(valueChanged(int)), this, SLOT(slotSetWindowLevel(int)));
 	connect(this->ui->Slider_polyGloss, SIGNAL(valueChanged(int)), this, SLOT(slotSetPolyGloss(int)));
 	connect(this->ui->comboBox_colormapStyle, SIGNAL(currentIndexChanged(QString)), this, SLOT(slotSetColormap(QString)));
 	connect(this->ui->pushButton_pickPolyColor, SIGNAL(clicked()), this, SLOT(slotPickPolyColor()));
@@ -545,8 +543,20 @@ void OCTview3R::setupNumericEditors()
 		QOverload<int>::of(&QSpinBox::valueChanged),
 		ui->Slider_maxThreshold,
 		&QSlider::setValue);
-	// Wheel, keys and page steps do not emit sliderReleased. While dragging,
-	// keep the live numeric preview and run the expensive filter on release.
+	// A mouse drag may generate dozens of values before a single large volume
+	// finishes rendering. Preview the numbers and commit only the final value.
+	// Wheel, keys, page steps and spin-box edits do not emit sliderReleased.
+	const auto commitOnRelease = [this](QSlider* slider, void (OCTview3R::*apply)(int)) {
+		connect(slider, &QSlider::valueChanged, this, [this, slider, apply](int value) {
+			if (!slider->isSliderDown())
+				(this->*apply)(value);
+		});
+		connect(slider, &QSlider::sliderReleased, this, [this, slider, apply] {
+			(this->*apply)(slider->value());
+		});
+	};
+	commitOnRelease(ui->Slider_windowWidth, &OCTview3R::slotSetWindowWidth);
+	commitOnRelease(ui->Slider_windowLevel, &OCTview3R::slotSetWindowLevel);
 	for (auto* slider : {ui->Slider_minThreshold, ui->Slider_maxThreshold})
 		connect(slider, &QSlider::valueChanged, this, [this, slider] {
 			if (!slider->isSliderDown())
@@ -1158,6 +1168,8 @@ void OCTview3R::slotShowPlane(bool value)
 	   activeImageData->fileLoaded && activeImageData->isVolume){
 		activeImageData->changePlaneInput = true;
 		activeImageData->planeDirty = true;
+		if (activeImageData->renderRgb)
+			markDataPipelineDirty();
 		if(value){
 			activeImageData->showPlane = true;
 			if (activeImageData->planeObserverTag == 0)
@@ -1905,6 +1917,8 @@ void OCTview3R::slotSetWindowWidth(int value)
 	{
 		return;
 	}
+	if (value == activeImageData->windowWidth)
+		return;
 	activeImageData->windowWidth = std::max(1, value);
 	activeImageData->autoWindow = false;
 	{
@@ -1924,6 +1938,8 @@ void OCTview3R::slotSetWindowLevel(int value)
 	{
 		return;
 	}
+	if (value == activeImageData->windowLevel)
+		return;
 	activeImageData->windowLevel = value;
 	activeImageData->autoWindow = false;
 	{
@@ -1952,7 +1968,8 @@ void OCTview3R::slotSetBlendMode(int index)
 	if(settings.oneFileLoaded && activeImageData != nullptr && activeImageData->fileLoaded){
 		activeImageData->blendMode = index;
 		markAppearanceDirty();
-	refreshViewer();
+		markDataPipelineDirty();
+		refreshViewer();
 	}
 }
 void OCTview3R::slotSetColorMode(int index)

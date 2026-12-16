@@ -1,14 +1,20 @@
 # OCTview3R 1.1.2
 
-This Windows x64 release candidate adds native Thorlabs OCT import and fixes
-eight issues affecting data import, clipping, colour fidelity and controls.
+This Windows x64 release candidate adds native Thorlabs OCT import and
+improves volume rendering, interactive controls, clipping and data import.
 
 ## What's new
 
 - Open reconstructed float32 intensity volumes in Thorlabs `.oct` archives
   without installing ThorImageOCT. The reader retains calibrated axis spacing,
-  signed dB values and a zero origin. Composite opacity takes voxel spacing
-  into account. Raw spectral reconstruction is not supported.
+  signed dB values and a zero origin. Raw spectral reconstruction is not supported.
+- **Composite** now uses uniform per-voxel opacity by default for grayscale
+  and colour volumes. Calibrated volumes retain their density when moving
+  from 100% to 99% opacity. Enable **Smooth opacity** for the intensity ramp.
+- **MaxIP** now selects the brightest accepted RGB sample by luminance
+  instead of treating all visible colours as equally bright.
+- **Window**, **Level** and **Threshold** preview the numeric value during a
+  drag and render on release. Common adjustments reuse the volume data.
 - Crop intersecting mesh faces even when all original vertices lie outside
   the crop. **Full range** restores exact native bounds.
 - Drag a slice plane while another volume or mesh is selected. Clipping now
@@ -44,9 +50,10 @@ Windows 10/11 x64, an OpenGL-capable driver and enough RAM and VRAM for the
 selected data. Close OCTview3R before updating. **The installer is unsigned.**
 Verify the checksum and follow institutional IT policy.
 
-Local regression coverage includes real GPU rendering, a local Thorlabs
-volume, synthetic mesh and RGB/RAW fixtures, and UI tests at 100%, 150% and
-200% scaling. These checks do not replace independent testing on a clean PC
+Local checks include layered grayscale/RGB rendering, a Thorlabs volume, a
+four-channel TIFF, synthetic mesh and RAW fixtures, and UI controls. The
+latest rendering checks used software OpenGL, not a hardware performance
+benchmark. These checks do not replace independent testing on a clean PC
 or scientific validation. OCTview3R is for research, not clinical use.
 
 License: [GPL-3.0-only](https://github.com/janlazer/OCTview3R/blob/main/LICENSE).

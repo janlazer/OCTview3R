@@ -20,6 +20,8 @@
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTimer>
+#include <QSurfaceFormat>
+#include <QVTKOpenGLWidget.h>
 #include <QWheelEvent>
 #include <vtkColorTransferFunction.h>
 #include <vtkCommand.h>
@@ -30,6 +32,8 @@
 #include <vtkImagePlaneWidget.h>
 #include <vtkImageThreshold.h>
 #include <vtkPiecewiseFunction.h>
+#include <vtkOutputWindow.h>
+#include <vtkObjectFactory.h>
 #include <vtkPlane.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkRenderWindow.h>
@@ -41,6 +45,17 @@
 #include <limits>
 
 namespace {
+class TestLog : public vtkOutputWindow
+{
+public:
+    static TestLog* New();
+    vtkTypeMacro(TestLog, vtkOutputWindow);
+    void DisplayText(const char* text) override { std::fputs(text, stderr); }
+    void DisplayErrorText(const char* text) override { ++errors; DisplayText(text); }
+    int errors = 0;
+};
+vtkStandardNewMacro(TestLog);
+
 int checks = 0;
 void require(bool condition, const char* label)
 {
@@ -95,7 +110,11 @@ void pipelineTests()
     };
     update();
     near(data.opacityFun->GetValue(0), 0, "source black is transparent");
-    near(data.opacityFun->GetValue(128), 128.0 / 255, "default soft opacity");
+    near(data.opacityFun->GetValue(1), 1, "dark voxel is solid by default");
+    near(data.opacityFun->GetValue(128), 1, "default opacity is not intensity dependent");
+    data.smoothOpacity = true;
+    update();
+    near(data.opacityFun->GetValue(128), 128.0 / 255, "opt-in soft opacity");
     near(data.opacityFun->GetValue(255), 1, "maximum opacity");
 
     data.currentMinThreshold = 100;
@@ -201,7 +220,7 @@ void pipelineTests()
     require(rgba->GetNumberOfScalarComponents() == 4, "RGB mapper receives RGBA");
     near(rgba->GetScalarComponentAsDouble(0, 0, 0, 3), 0, "RGB black alpha");
     near(rgba->GetScalarComponentAsDouble(99, 0, 0, 3), 0, "RGB below Min alpha");
-    near(rgba->GetScalarComponentAsDouble(150, 0, 0, 3), 255, "RGB accepted alpha");
+    near(rgba->GetScalarComponentAsDouble(150, 0, 0, 3), 150, "RGB ranks accepted samples by luminance");
     near(rgba->GetScalarComponentAsDouble(201, 0, 0, 3), 0, "RGB above Max alpha");
     near(data.opacityFun->GetValue(255), 1, "RGB remains uniformly opaque");
     near(rgba->GetScalarComponentAsDouble(150, 0, 0, 0), 150, "RGB full-source window preserves channel");
@@ -210,7 +229,7 @@ void pipelineTests()
     data.windowLevel = 128;
     update();
     data.rgbaVolume->Update();
-    near(data.rgbaVolume->GetOutput()->GetScalarComponentAsDouble(150, 0, 0, 3), 255, "RGB manual window preserves accepted alpha");
+    near(data.rgbaVolume->GetOutput()->GetScalarComponentAsDouble(150, 0, 0, 3), 150, "RGB manual window preserves rank");
     near(data.rgbaVolume->GetOutput()->GetScalarComponentAsDouble(0, 0, 0, 3), 0, "RGB manual window preserves black alpha");
     data.renderRgb = false;
     update();
@@ -405,15 +424,14 @@ void rgbTests(TestWindow& window, OpenData& dialog, const QString& output)
             near(rgba->GetScalarComponentAsDouble(1, 0, 0, c),
                 expected[c], "automatic RGB preserves channel");
         near(rgba->GetScalarComponentAsDouble(0, 0, 0, 3), 0, "black is transparent");
-        near(rgba->GetScalarComponentAsDouble(1, 0, 0, 3), 255, "nonblack is visible");
+        near(rgba->GetScalarComponentAsDouble(1, 0, 0, 3), data->maxValue, "nonblack retains its luminance rank");
         color->setCurrentIndex(0);
         require(width->value() == data->maxValue + 1, "grayscale uses luminance window");
         color->setCurrentIndex(1);
         require(width->value() == 256, "return to RGB restores neutral window");
         maximum->setValue(data->maxValue - 1);
         data->rgbaVolume->Update();
-        near(data->rgbaVolume->GetOutput()->GetScalarComponentAsDouble(1, 0, 0, 3), 0,
-            "threshold still rejects by luminance");
+        near(data->opacityFun->GetValue(data->maxValue), 0, "composite rejects luminance via its opacity table");
     }
 }
 
@@ -454,7 +472,21 @@ void uiTests(QApplication& app, const QString& output)
     auto* tabs = window.findChild<QTabWidget*>("tabWidget");
     require(palette && automatic && smooth && width && level && minimum && maximum && tabs,
         "all Designer controls exist");
-    require(palette->isChecked() && automatic->isChecked() && smooth->isChecked(), "new scalar defaults");
+    require(palette->isChecked() && automatic->isChecked() && !smooth->isChecked(), "new scalar defaults");
+    auto* windowSlider = window.findChild<QSlider*>("Slider_windowWidth");
+    auto* levelSlider = window.findChild<QSlider*>("Slider_windowLevel");
+    windowSlider->setSliderDown(true);
+    windowSlider->setSliderPosition(211);
+    windowSlider->setSliderPosition(184);
+    require(width->value() == 184 && window.documents().active()->windowWidth == 256,
+        "Window drag updates numbers without rebuilding intermediate images");
+    windowSlider->setSliderDown(false);
+    require(window.documents().active()->windowWidth == 184, "Window commits on release");
+    levelSlider->setSliderDown(true);
+    levelSlider->setSliderPosition(121);
+    require(level->value() == 121 && window.documents().active()->windowLevel == 128, "Level previews numbers");
+    levelSlider->setSliderDown(false);
+    require(window.documents().active()->windowLevel == 121, "Level commits on release");
     width->setValue(128);
     level->setValue(96);
     require(!automatic->isChecked() && palette->isChecked(), "manual W/L disables only Auto window");
@@ -467,14 +499,14 @@ void uiTests(QApplication& app, const QString& output)
     require(width->value() == 256 && level->value() == 128, "Auto window restores source range");
     require(!palette->isChecked(), "Auto window leaves palette toggle alone");
     smooth->click();
-    require(!smooth->isChecked(), "uniform opacity selectable");
+    require(smooth->isChecked(), "smooth opacity selectable");
     auto second = gradient(VTK_UNSIGNED_SHORT);
     second->Register(nullptr);
     window.slotDataFileDialogClosed(second, 0, 0, 65535, source);
-    require(palette->isChecked() && automatic->isChecked() && smooth->isChecked(), "second dataset independent defaults");
+    require(palette->isChecked() && automatic->isChecked() && !smooth->isChecked(), "second dataset independent defaults");
     require(width->value() == 65536, "16-bit UI window range");
     tabs->setCurrentIndex(0);
-    require(!palette->isChecked() && automatic->isChecked() && !smooth->isChecked(), "dataset settings restored");
+    require(!palette->isChecked() && automatic->isChecked() && smooth->isChecked(), "dataset settings restored");
     require(minimum->value() == 100 && maximum->value() == 200, "dataset thresholds restored");
     minimum->setValue(220);
     require(minimum->value() <= maximum->value(), "spin-box interval cannot invert");
@@ -541,6 +573,7 @@ void uiTests(QApplication& app, const QString& output)
 int main(int argc, char** argv)
 {
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QSurfaceFormat::setDefaultFormat(QVTKOpenGLWidget::defaultFormat());
     QApplication app(argc, argv);
     const QString output = QDir::currentPath() + "/tmp/threshold-regression";
     QDir().mkpath(output);
@@ -548,9 +581,13 @@ int main(int argc, char** argv)
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, output);
     app.setOrganizationName("OCTview3R-regression");
     app.setApplicationName("ThresholdRegression");
+    // Never block a hidden regression run with a native VTK message box.
+    auto log = vtkSmartPointer<TestLog>::New();
+    vtkOutputWindow::SetInstance(log);
     try {
         pipelineTests();
         uiTests(app, output);
+        require(!log->errors, "no VTK errors during the viewer tests");
         std::printf("PASS: %d viewer regression checks.\n", checks);
         return 0;
     } catch (const std::exception& error) {

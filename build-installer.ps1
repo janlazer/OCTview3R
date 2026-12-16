@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$StandaloneDirectory = (Join-Path $PSScriptRoot 'OCTview3R\_standalone'),
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'dist\installer'),
+    [string]$StandaloneDirectory = '',
+    [string]$OutputDirectory = '',
     [string]$ISCC = '',
     [switch]$AllowDirty,
     [switch]$TestPackage
@@ -10,8 +10,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = [IO.Path]::GetFullPath($PSScriptRoot)
-$StandaloneDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($StandaloneDirectory)
-$OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+$isRelease = -not ($AllowDirty -or $TestPackage)
 
 function Invoke-RepositoryGit {
     param([string[]]$Arguments)
@@ -34,6 +33,17 @@ if ($version -notmatch '^\d+\.\d+\.\d+$' -or $exeInfo.FileVersion -ne "$version.
     $citation -notmatch ('(?m)^version: "' + [regex]::Escape($version) + '"\s*$')) {
     throw 'Rebuild Release: EXE product/file versions and CITATION.cff must match.'
 }
+if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+    $packageName = if ($isRelease) { "release-$version" } else { "preview-$version" }
+    $OutputDirectory = Join-Path $repositoryRoot "dist\$packageName"
+}
+$OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+$localPackage = Join-Path $repositoryRoot 'OCTview3R\_standalone'
+foreach ($reserved in @($localPackage, "$localPackage.zip")) {
+    if (($OutputDirectory + '\').StartsWith($reserved + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Choose an output directory outside the managed standalone package.'
+    }
+}
 if ((Test-Path -LiteralPath $OutputDirectory) -and
     @(Get-ChildItem -LiteralPath $OutputDirectory -Force).Count -gt 0) {
     throw 'Output directory is not empty. Use a fresh -OutputDirectory; existing releases are never overwritten.'
@@ -50,6 +60,24 @@ if ($LASTEXITCODE -ne 0 -or $compilerVersion -notmatch '^7\.\d+\.\d+$' -or [vers
     throw 'This installer requires Inno Setup 7.1 or later in the 7.x series.'
 }
 
+$payloadRoot = Join-Path $OutputDirectory 'payload'
+$payloadDirectory = Join-Path $payloadRoot 'OCTview3R'
+$deployRuntime = [string]::IsNullOrWhiteSpace($StandaloneDirectory)
+if ($deployRuntime) {
+    # Never use the previous local release as the starting point for a new one.
+    $savedPath, $savedPlugins, $savedVC = $env:PATH, $env:QT_PLUGIN_PATH, $env:VCINSTALLDIR
+    try {
+        & (Join-Path $repositoryRoot 'deploy-runtime.ps1') -Configuration Release -InstallerPayload -DestinationRoot $payloadRoot
+    } finally {
+        $env:PATH, $env:QT_PLUGIN_PATH, $env:VCINSTALLDIR = $savedPath, $savedPlugins, $savedVC
+    }
+    $StandaloneDirectory = $payloadDirectory
+} else {
+    $StandaloneDirectory = (Get-Item -LiteralPath $StandaloneDirectory).FullName.TrimEnd('\')
+    if (($OutputDirectory + '\').StartsWith($StandaloneDirectory + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The output directory must be outside the supplied runtime.'
+    }
+}
 $requiredFiles = @('OCTview3R.exe', 'Qt5Core.dll', 'Qt5Gui.dll', 'Qt5Widgets.dll',
     'Qt5OpenGL.dll', 'Qt5Svg.dll', 'platforms\qwindows.dll', 'imageformats\qsvg.dll',
     'iconengines\qsvgicon.dll', 'vtkCommonCore-8.2.dll', 'vtkRenderingOpenGL2-8.2.dll',
@@ -71,12 +99,14 @@ if ((Get-FileHash $builtExecutable).Hash -ne (Get-FileHash (Join-Path $Standalon
     throw 'The standalone EXE differs from the current Release build. Refresh deployment first.'
 }
 
-New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
-$payloadDirectory = Join-Path $OutputDirectory 'payload\OCTview3R'
-New-Item -ItemType Directory -Path $payloadDirectory -Force | Out-Null
-Get-ChildItem -LiteralPath $StandaloneDirectory -Force |
-    Copy-Item -Destination $payloadDirectory -Recurse
-# Refresh documentation without changing the original standalone folder.
+if (-not $deployRuntime) {
+    New-Item -ItemType Directory -Path $payloadDirectory -Force | Out-Null
+    # A previous manifest would otherwise record its own outdated hash.
+    Get-ChildItem -LiteralPath $StandaloneDirectory -Force |
+        Where-Object { $_.Name -ne 'BUILD-MANIFEST.json' } |
+        Copy-Item -Destination $payloadDirectory -Recurse
+}
+# Refresh documentation in the isolated payload.
 foreach ($name in @('README.md', 'AUTHORS.md', 'CITATION.cff', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md')) {
     Copy-Item -LiteralPath (Join-Path $repositoryRoot $name) -Destination $payloadDirectory -Force
 }
@@ -123,7 +153,7 @@ $manifest = [ordered]@{
     source_commit = $commit; source_dirty = ($sourceState.Count -gt 0)
     test_package = [bool]$TestPackage; compiler = "Inno Setup $compilerVersion"
     built_utc = [DateTime]::UtcNow.ToString('o')
-    files = @(Get-ChildItem -LiteralPath $payloadDirectory -Recurse -File | Sort-Object FullName |
+    files = @(Get-ChildItem -LiteralPath $payloadDirectory -Recurse -Force -File | Sort-Object FullName |
         ForEach-Object { [ordered]@{
             path = $_.FullName.Substring($payloadDirectory.Length + 1).Replace('\', '/')
             bytes = $_.Length; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -144,7 +174,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.CompressionLevel]::Optimal, $true)
 $artifactNames = @("OCTview3R-$version-windows-x64-setup.exe", $zipName)
 # A preview or smoke build cannot represent a clean source release.
-if ($sourceState.Count -eq 0 -and -not $TestPackage) {
+if ($isRelease) {
     $sourceName = "OCTview3R-$version-source.zip"
     $sourcePath = Join-Path $OutputDirectory $sourceName
     Invoke-RepositoryGit -Arguments @('archive', '--format=zip', "--prefix=OCTview3R-$version/", "--output=$sourcePath", $commit)
@@ -155,4 +185,8 @@ $artifactNames | ForEach-Object {
     "$hash  $_"
 } | Set-Content -LiteralPath (Join-Path $OutputDirectory 'SHA256SUMS.txt') -Encoding ASCII
 Write-Host "Installer and portable ZIP created: $OutputDirectory"
-if ($sourceState.Count -gt 0 -or $TestPackage) { Write-Warning 'LOCAL PREVIEW ONLY: dirty sources or test AppId. Do not publish these artifacts.' }
+if ($isRelease) {
+    & (Join-Path $repositoryRoot 'packaging\update-standalone.ps1') -PayloadDirectory $payloadDirectory
+} else {
+    Write-Warning 'LOCAL PREVIEW ONLY: standalone package unchanged. Do not publish these artifacts.'
+}

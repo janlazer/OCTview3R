@@ -5,12 +5,21 @@ param(
 
     [string]$DestinationRoot = "",
 
-    [switch]$Standalone
+    [switch]$Standalone,
+
+    [switch]$InstallerPayload
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+# The installer adds documentation and a manifest before creating either ZIP.
+if ($InstallerPayload) {
+    if ([string]::IsNullOrWhiteSpace($DestinationRoot)) {
+        throw "Installer payloads require an explicit -DestinationRoot."
+    }
+    $Standalone = $true
+}
 if ([string]::IsNullOrWhiteSpace($DestinationRoot)) {
     $DestinationRoot = if ($Standalone) {
         Join-Path $PSScriptRoot "OCTview3R"
@@ -37,7 +46,8 @@ $qtRoot = Get-RequiredEnvironmentPath "QTDIR"
 $vtkRuntimeDirectory = Join-Path $vtkBinRoot $Configuration
 $windeployqt = Join-Path $qtRoot "bin\windeployqt.exe"
 $sourceExecutable = Join-Path $PSScriptRoot "x64\$Configuration\OCTview3R.exe"
-$destinationDirectory = Join-Path $DestinationRoot $(if ($Standalone) { "_standalone" } else { $Configuration })
+$deploymentName = if ($InstallerPayload) { "OCTview3R" } elseif ($Standalone) { "_standalone" } else { $Configuration }
+$destinationDirectory = Join-Path $DestinationRoot $deploymentName
 $destinationDirectory = [IO.Path]::GetFullPath($destinationDirectory)
 $destinationExecutable = Join-Path $destinationDirectory "OCTview3R.exe"
 $zipPath = Join-Path $DestinationRoot "_standalone.zip"
@@ -49,7 +59,7 @@ if ($Standalone) {
         @(Get-ChildItem -LiteralPath $destinationDirectory -Force).Count -gt 0) {
         throw "Standalone destination is not empty: $destinationDirectory. Move the previous package or choose another -DestinationRoot."
     }
-    if (Test-Path -LiteralPath $zipPath) {
+    if (-not $InstallerPayload -and (Test-Path -LiteralPath $zipPath)) {
         throw "Archive already exists: $zipPath. Move it or choose another -DestinationRoot."
     }
 }
@@ -162,7 +172,9 @@ if ($Standalone) {
             throw "Standalone package is missing $required"
         }
     }
+}
 
+if ($Standalone -and -not $InstallerPayload) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory(
         $destinationDirectory, [IO.Path]::GetFullPath($zipPath),

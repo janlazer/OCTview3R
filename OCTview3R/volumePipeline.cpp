@@ -117,6 +117,17 @@ bool usesRgbRendering(const ImageData& data)
 		data.image->GetNumberOfScalarComponents() >= 3;
 }
 
+// A lower cutoff cannot change which sample wins MaxIP, but an upper
+// cutoff can: the next brightest valid voxel must then win instead.
+// The plane always keeps its own thresholded input. High-depth RGB must
+// be thresholded before converting luminance to an 8-bit display rank.
+bool useRawScalars(const ImageData& data)
+{
+	return (data.blendMode == 1 ||
+		(data.blendMode == 0 && data.currentMaxThreshold >= data.maxValue)) &&
+		(!usesRgbRendering(data) || data.image->GetScalarType() == VTK_UNSIGNED_CHAR);
+}
+
 std::vector<double> gradientStops(const QString& name)
 {
 	if (name == "Rainbow")
@@ -147,12 +158,9 @@ double scalarStep(const ImageData& data)
 double opacityUnitDistance(const ImageData& data)
 {
 	// VTK accumulates transfer-function opacity over this distance (default 1).
-	// OCT coordinates are normally millimetres, but a voxel is only a few um:
-	// using 1 mm makes even dense, sub-mm tissue almost transparent in composite.
-	// Define OCT composite opacity per smallest voxel spacing, independent of
-	// crop extent and sampling rate. Do not rescale geometry/dB values, modify
-	// the user's smooth-opacity ramp, or change existing TIFF/RGB/blend modes.
-	if (data.dataFormat != DATA_OCT || data.blendMode != 1 || !data.image)
+	// Use a voxel, not a millimetre, for *every* composite input. Otherwise
+	// at 0.003 mm spacing the jump from 100% to 99% gives ~1.4% per voxel.
+	if (data.blendMode != 1 || !data.image)
 		return 1.0;
 	double distance = 1.0;
 	bool found = false;
@@ -191,13 +199,25 @@ void configureOpacity(
 	{
 		// Signed dB values must remain intact, including zero. Rejected OCT
 		// voxels use a sentinel below the complete source range, never 0 dB.
-		data.opacityFun->AddPoint(static_cast<double>(data.minValue) - 1.0, 0.0);
-		data.opacityFun->AddPoint(lower, opacityAt(lower));
+		const double edge = std::min(0.5, (static_cast<double>(data.maxValue) - data.minValue + 1.0) / 4096.0);
+		data.opacityFun->AddPoint(lower - edge, 0.0);
+		// Preserve the black floor of the full dB range, never a valid
+		// 0 dB measurement or an explicitly selected threshold endpoint.
+		const bool blackFloor = lower == data.minValue && lower < 0 && upper > lower;
+		data.opacityFun->AddPoint(lower, blackFloor ? 0.0 : opacityAt(lower));
+		if (blackFloor && !data.smoothOpacity)
+			data.opacityFun->AddPoint(lower + edge, opacity);
 		if (upper > lower)
 			data.opacityFun->AddPoint(upper, opacityAt(upper));
 		return;
 	}
+	// With the original scalars on the GPU, do not interpolate a long
+	// opacity ramp from zero up to the lower cutoff (or down from upper).
 	data.opacityFun->AddPoint(0.0, 0.0);
+	if (lower > step)
+		data.opacityFun->AddPoint(lower - step, 0.0);
+	if (upper < -step)
+		data.opacityFun->AddPoint(upper + step, 0.0);
 	if (lower < 0.0)
 	{
 		data.opacityFun->AddPoint(lower, opacityAt(lower));
@@ -222,12 +242,24 @@ void configureRgbOpacity(ImageData& data)
 	data.opacityFun->RemoveAllPoints();
 	data.opacityFun->ClampingOff();
 	const double opacity = clamp01(data.objectOpacity);
-	// RGB volume input uses a binary luminance mask as its fourth component.
-	// Keep original black voxels transparent and every accepted voxel at the
-	// user-selected object opacity.
+	// VTK chooses an RGBA maximum by the fourth component, not the RGB
+	// channels. Its magnitude ranks accepted samples but never dims them.
+	const int low = useRawScalars(data) ? std::max(1, data.currentMinThreshold) : 1;
+	const int high = useRawScalars(data) ? data.currentMaxThreshold : 255;
 	data.opacityFun->AddPoint(0.0, 0.0);
-	data.opacityFun->AddPoint(1.0, opacity);
-	data.opacityFun->AddPoint(255.0, opacity);
+	if (low > 1)
+		data.opacityFun->AddPoint(low - 1.0, 0.0);
+	if (high >= low)
+	{
+		data.opacityFun->AddPoint(low, opacity);
+		if (high > low)
+			data.opacityFun->AddPoint(high, opacity);
+	}
+	if (high < 255)
+	{
+		data.opacityFun->AddPoint(high + 1.0, 0.0);
+		data.opacityFun->AddPoint(255.0, 0.0);
+	}
 }
 
 void releaseRgbOutputs(ImageData& data)
@@ -237,6 +269,7 @@ void releaseRgbOutputs(ImageData& data)
 	data.median->GetOutput()->ReleaseData();
 	data.rgbMask->GetOutput()->ReleaseData();
 	data.rgbWindowLevel->GetOutput()->ReleaseData();
+	data.rgbRank->GetOutput()->ReleaseData();
 	data.rgbMaskThreshold->GetOutput()->ReleaseData();
 	data.rgbComponents->GetOutput()->ReleaseData();
 }
@@ -400,25 +433,33 @@ void VolumePipeline::updateImageFilters(ImageData& data) const
 	data.threshold->ReplaceOutOn();
 	data.threshold->SetOutValue(data.zeroIsTransparent ? 0.0
 		: static_cast<double>(data.minValue) - 1.0);
-	if (colorInput && !usesRgbRendering(data))
+	const bool showRgb = usesRgbRendering(data);
+	const bool direct = useRawScalars(data);
+	// A direct mapper input must survive consumption by the plane branch.
+	data.extractVOI->SetReleaseDataFlag(colorInput || !direct);
+	data.luminance->SetReleaseDataFlag(showRgb || !direct);
+	if (colorInput && !showRgb && data.rgbaVolume->GetOutput()->GetNumberOfPoints() > 0)
 	{
 		// Free the old RGB working set before allocating/updating the scalar
 		// luminance output. This avoids the peak-memory spike during a mode
 		// change on large stacks.
 		releaseRgbOutputs(data);
 	}
-	if (!colorInput || !usesRgbRendering(data))
-		data.threshold->Update();
-
-	if (!colorInput)
+	// Lazily execute thresholding only if the mapper or slice needs it.
+	// Scalar Min/Max and Window edits normally change just the transfer tables.
+	if (!showRgb)
+	{
+		if (!direct)
+			data.threshold->Update();
+		else if (colorInput)
+			data.luminance->Update();
+		else
+			data.extractVOI->Update();
 		return;
-	if (!usesRgbRendering(data))
-		return;
+	}
 
-	// An RGB volume needs a fourth component in VTK 8.2. Build RGBA from the
-	// original RGB channels plus a binary alpha mask derived from luminance.
-	// Thus hue is preserved, thresholding remains intensity-based, and source
-	// black is transparent in 3D even when the lower threshold includes zero.
+	// Keep the source luminance for MaxIP instead of tying every accepted
+	// sample at 255. Zero is reserved for source black and rejected samples.
 	const double alphaLower = std::max(
 		static_cast<double>(data.currentMinThreshold),
 		scalarStep(data));
@@ -427,16 +468,32 @@ void VolumePipeline::updateImageFilters(ImageData& data) const
 	data.rgbMaskThreshold->ThresholdBetween(
 		alphaLower,
 		static_cast<double>(data.currentMaxThreshold));
-	data.rgbMaskThreshold->ReplaceInOn();
-	data.rgbMaskThreshold->SetInValue(255.0);
+	data.rgbMaskThreshold->ReplaceInOff();
 	data.rgbMaskThreshold->ReplaceOutOn();
 	data.rgbMaskThreshold->SetOutValue(0.0);
-	data.rgbMaskThreshold->SetOutputScalarTypeToUnsignedChar();
+	data.rgbMaskThreshold->SetOutputScalarType(data.image->GetScalarType());
+	auto* rank = data.rgbMaskThreshold->GetOutputPort();
+	if (data.image->GetScalarType() != VTK_UNSIGNED_CHAR)
+	{
+		// RGBA display requires 8 bits per component. Reserve bin 0 for
+		// rejected voxels and map accepted luminance monotonically to 1..255.
+		const double span = std::max(1.0, static_cast<double>(data.maxValue));
+		data.rgbRank->SetInputConnection(rank);
+		data.rgbRank->SetShift(span / 254.0 - 0.5 * scalarStep(data));
+		data.rgbRank->SetScale(254.0 / span);
+		data.rgbRank->SetOutputScalarTypeToUnsignedChar();
+		data.rgbRank->ClampOverflowOn();
+		rank = data.rgbRank->GetOutputPort();
+	}
 
-	const double windowSpan = data.autoWindow
+	// With no slice, 8-bit RGB can stay neutral in the cached texture.
+	// A slice needs the window applied to its pixels before colour mapping.
+	const bool neutral = data.autoWindow ||
+		(!data.showPlane && data.image->GetScalarType() == VTK_UNSIGNED_CHAR);
+	const double windowSpan = neutral
 		? windowBounds(data).second
 		: std::max(1.0, static_cast<double>(data.windowWidth) - 1.0);
-	const double windowLower = data.autoWindow
+	const double windowLower = neutral
 		? 0.0 : static_cast<double>(data.windowLevel) - 0.5 - 0.5 * windowSpan;
 	data.rgbWindowLevel->SetInputConnection(
 		data.image->GetNumberOfScalarComponents() == 3
@@ -450,21 +507,27 @@ void VolumePipeline::updateImageFilters(ImageData& data) const
 	data.rgbMask->SetInputConnection(
 		0,
 		data.rgbWindowLevel->GetOutputPort());
-	data.rgbMask->SetInputConnection(
-		1,
-		data.rgbMaskThreshold->GetOutputPort());
+	data.rgbMask->SetInputConnection(1, rank);
 	data.rgbMask->SetMaskedOutputValue(0.0, 0.0, 0.0);
 	data.rgbMask->NotMaskOff();
 
-	data.rgbaVolume->RemoveAllInputConnections(0);
-	// For volume rendering the alpha component alone hides rejected voxels.
-	// The masked RGB copy remains dedicated to the opaque-black slice plane.
-	data.rgbaVolume->SetInputConnection(
-		0,
-		data.rgbWindowLevel->GetOutputPort());
-	data.rgbaVolume->AddInputConnection(
-		0,
-		data.rgbMaskThreshold->GetOutputPort());
+	// Keep the full-resolution RGBA texture cached across 8-bit display
+	// edits. The plane still uses the windowed, masked RGB branch above.
+	// Keep the shift/scale output as a distinct branch. Its input is shared
+	// with luminance and VTK may release it before the append filter runs.
+	auto* rgb = data.rgbWindowLevel->GetOutputPort();
+	if (useRawScalars(data))
+		rank = data.luminance->GetOutputPort();
+	if (data.rgbaVolume->GetNumberOfInputConnections(0) != 2 ||
+		data.rgbaVolume->GetInputConnection(0, 0) != rgb ||
+		data.rgbaVolume->GetInputConnection(0, 1) != rank)
+	{
+		// SetInputConnection can be a no-op if the first input is unchanged.
+		// Do not append a third input when changing the rank source.
+		data.rgbaVolume->RemoveAllInputConnections(0);
+		data.rgbaVolume->SetInputConnection(0, rgb);
+		data.rgbaVolume->AddInputConnection(0, rank);
+	}
 }
 
 void VolumePipeline::updatePlane(
@@ -557,15 +620,33 @@ void VolumePipeline::updateVolume(
 	const bool showRgb = usesRgbRendering(data);
 	// Replace the mapper input before toggling dependent components so a mode
 	// change never exposes a transient scalar-as-RGBA or RGBA-as-scalar state.
-	data.volumeMapper->SetInputConnection(
-		showRgb
-			? data.rgbaVolume->GetOutputPort()
-			: data.threshold->GetOutputPort());
+	auto* input = data.threshold->GetOutputPort();
+	if (showRgb)
+		input = data.rgbaVolume->GetOutputPort();
+	else if (useRawScalars(data))
+		input = data.image->GetNumberOfScalarComponents() >= 3
+			? data.luminance->GetOutputPort() : data.extractVOI->GetOutputPort();
+	if (data.volumeMapper->GetInputConnection(0, 0) != input)
+		data.volumeMapper->SetInputConnection(input);
+	const bool rgbWindow = showRgb && !data.showPlane && !data.autoWindow &&
+		data.image->GetScalarType() == VTK_UNSIGNED_CHAR;
+	data.volumeMapper->SetFinalColorWindow(rgbWindow
+		? std::max(1, data.windowWidth - 1) / 255.0f : 1.0f);
+	data.volumeMapper->SetFinalColorLevel(rgbWindow
+		? (data.windowLevel - 0.5f) / 255.0f : 0.5f);
 	data.volume->GetProperty()->SetIndependentComponents(showRgb ? 0 : 1);
 	data.volume->GetProperty()->SetColor(data.colorFun);
 	data.volume->GetProperty()->SetScalarOpacity(data.opacityFun);
-	data.volume->GetProperty()->SetScalarOpacityUnitDistance(opacityUnitDistance(data));
-	data.volume->GetProperty()->SetInterpolationTypeToLinear();
+	const double distance = opacityUnitDistance(data);
+	data.volume->GetProperty()->SetScalarOpacityUnitDistance(distance);
+	// VTK 8.2 uses lookup table 0 but unit distance 3 for dependent RGBA.
+	data.volume->GetProperty()->SetScalarOpacityUnitDistance(3, distance);
+	// Interpolating a rejected voxel with a valid one produces an artificial
+	// dark shell in front of solid material. Sample actual voxels in this mode.
+	if (data.blendMode == 1 && (showRgb || !data.smoothOpacity))
+		data.volume->GetProperty()->SetInterpolationTypeToNearest();
+	else
+		data.volume->GetProperty()->SetInterpolationTypeToLinear();
 
 	if (data.showPlane)
 	{

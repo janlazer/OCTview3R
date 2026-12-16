@@ -96,13 +96,13 @@ In RGB mode, **Auto window** preserves 8-bit channel values. Higher-depth
 channels share one scale from zero to the largest RGB channel value in the
 source, so a dim red channel cannot hide green or blue. Manual window/level
 adjusts all channels together and can clip highlights. Thresholding is evaluated
-from luminance and supplies the volume alpha mask: black and rejected voxels
+from source luminance: black and rejected voxels
 are transparent in the 3D volume, while accepted voxels use the displayed RGB
 values and follow the opacity control. Slice planes deliberately keep black
 image pixels opaque. Composite blending is the recommended mode for
 colour-faithful RGB visualization and is selected automatically when an RGB
-volume is first loaded; the intensity-projection modes remain available for
-exploratory use. Before switching a large RGB volume to grayscale, OCTview3R
+volume is first loaded. **MaxIP** selects the brightest accepted voxel along
+each viewing ray by luminance and retains its colour. Before switching a large RGB volume to grayscale, OCTview3R
 checks the estimated working-memory requirement and keeps RGB active with a
 warning if the conversion would be unsafe.
 
@@ -110,12 +110,16 @@ warning if the conversion would be unsafe.
 
 These controls are independent and stored per dataset:
 
-- **Smooth opacity (Min to Max)** restores intensity-dependent transparency for
+- **Composite** accumulates opacity from front to back. By default every
+  accepted voxel has the same opacity: at 100% the first visible voxel hides
+  everything behind it. Lower values reveal deeper layers. A stack of many
+  semi-transparent voxels can still appear opaque.
+- **Smooth opacity (Min to Max)** optionally enables intensity-dependent transparency for
   grayscale volumes: opacity rises linearly from zero at Min to the selected
   object opacity at Max. Disable it for uniform opacity and a hard cutoff.
   Source-zero and rejected voxels remain transparent in either mode (except
   genuine Thorlabs dB data: 0 dB is a valid value, not black). This does
-  not make slice planes transparent, and RGB retains its binary luminance mask.
+  not make slice planes transparent. RGB uses uniform opacity.
 - **Autoscale palette** stretches the grayscale or false-colour palette across
   the selected threshold interval. Disable it to keep the full source range as
   the palette reference. This changes colours, not opacity.
@@ -126,8 +130,9 @@ These controls are independent and stored per dataset:
   expressed in source-range units; with it disabled, it acts on raw intensities.
   Threshold edits no longer overwrite Window/Level values.
 
-For the earlier soft OCT appearance, enable Smooth opacity, Autoscale palette,
-and Auto window. These are the defaults for new grayscale datasets. The
+Window, Level and Threshold show the numeric value during dragging and update
+the image on release. Keys and wheel steps apply immediately. For the earlier
+soft OCT appearance, enable Smooth opacity, Autoscale palette and Auto window. The
 transparency ramp is not spatial smoothing or a segmentation operation: the
 threshold interval still excludes values outside Min/Max.
 
@@ -143,12 +148,11 @@ The original signed dB values are retained, not converted to 8-bit or logged
 again. Thresholds and window/level operate in dB using the existing whole-unit
 controls; fractional values remain intact in the volume. Rejected voxels use a
 transparent value outside the source range, so a valid 0 dB voxel is not erased.
-TIFF/RGB transparency is unchanged. Use window/level and thresholds to choose
+The black floor at the full negative dB minimum is transparent. Use window/level and thresholds to choose
 the useful contrast range; automatic full-range display is not a denoising step.
-In Composite mode, OCT opacity is accumulated per smallest voxel spacing rather
+In Composite mode, opacity for all volumes is accumulated per smallest voxel spacing rather
 than per 1 mm, so thin, calibrated volumes do not become artificially transparent.
-The opacity slider and smooth-opacity ramp still control transparency; MaxIP,
-other input formats, and opaque slice planes retain their existing behaviour.
+The opacity slider and optional smooth-opacity ramp control transparency independently of the slice plane.
 
 Data are reordered from Thorlabs' Z-fast storage to viewer X/Y/Z axes. Spacing
 comes from the intensity object's `RangeX/Y/Z / SizeX/Y/Z`, stored internally in
@@ -244,14 +248,17 @@ for the child process.
 For maintainers: [packaging/README.md](packaging/README.md) documents building,
 testing, and publishing the Windows installer and portable release artifacts.
 
-For a portable Release package that can be sent to a colleague as a ZIP, build
-Release first, then run:
+After a clean x64 Release build, `build-installer.ps1` automatically refreshes
+`OCTview3R\_standalone` and `OCTview3R\_standalone.zip` from the same verified
+payload as the installer. The previous pair is backed up under `dist/`.
+Preview packages and ordinary Visual Studio builds leave both copies alone.
+For a separate runtime-only ZIP without Inno Setup, use a fresh destination:
 
 ```powershell
-.\deploy-runtime.ps1 -Configuration Release -Standalone
+.\deploy-runtime.ps1 -Configuration Release -Standalone -DestinationRoot .\dist\manual-copy
 ```
 
-This creates `OCTview3R\_standalone` and `OCTview3R\_standalone.zip`, containing
+This creates `_standalone` and `_standalone.zip` in the chosen directory, containing
 the executable, Qt plugins, VTK DLLs, application-local Visual C++/OpenMP
 runtime DLLs, and license notices. Extract the entire archive and start
 `OCTview3R.exe`; no separate Qt, VTK, or Visual Studio installation is needed

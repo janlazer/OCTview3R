@@ -73,6 +73,8 @@ The existing handlers use these combinations:
 | --- | --- | --- |
 | Rotation, shift, scale | `transformDirty` | `slotRotX`, `slotShiftX`, `slotScaleX` and Y/Z equivalents |
 | Threshold interval | `appearanceDirty`, `dataPipelineDirty` | `slotSetThreshold` |
+| Blend mode | `appearanceDirty`, `dataPipelineDirty` (projection may need a filtered input) | `slotSetBlendMode` |
+| Enable/disable plane | `planeDirty`, `changePlaneInput = true`; also `dataPipelineDirty` for RGB windowing | `slotShowPlane` |
 | Palette, scalar smooth opacity, object opacity, mesh gloss | `appearanceDirty` | `slotSetColormap`, `slotSmoothOpacity`, `slotSetObjectOpacity`, `slotSetPolyGloss` |
 | Window/level or auto-window | `appearanceDirty`; also `dataPipelineDirty` in RGB mode | `slotSetWindowWidth`, `slotSetWindowLevel`, `slotAutoWindow` |
 | RGB/grayscale switch | Appearance, data and plane dirty; `changePlaneInput = true` | `slotSetColorMode` |
@@ -81,6 +83,9 @@ The existing handlers use these combinations:
 | Object visibility | `visibilityDirty` | `slotShowObject` |
 | Tab selection or scene decorations | No dataset invalidation; `refreshDecorations()` | `slotSetImageData(int)`, decoration slots |
 
+Window, Level and Threshold drags preview the numbers and commit on release.
+The data flag checks connections; it does not imply a full image rebuild.
+Do not reconnect unchanged RGBA inputs: that discards VTK's cached texture input.
 Cropping is deliberately deferred: editing a range marks the controls pending;
 `slotApplyRanges()` validates and commits all six limits, marks the data pipeline,
 and updates plane configuration as needed. Do not run a full crop on each digit

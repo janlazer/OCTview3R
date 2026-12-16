@@ -1,18 +1,15 @@
 # Windows release packaging
 
-The installer wraps the existing `_standalone` runtime. End users do not need
+Installer and portable copies share a freshly deployed runtime. End users do not need
 Qt, VTK, Visual Studio, Python, or Internet access during installation.
 Supported systems are Windows 10/11 x64 with a suitable graphics driver.
 
 ## Build
 
 1. Build `Release | x64` and run `tests/run-threshold-regression.ps1`.
-2. Create a fresh standalone deployment with
-   `deploy-runtime.ps1 -Configuration Release -Standalone`. Use a fresh
-   `-DestinationRoot` when an earlier package already exists; never mix builds.
-3. Make sure the source tree is committed and obtain the official
+2. Make sure the source tree is committed and obtain the official
    [Inno Setup 7.1+ compiler](https://jrsoftware.org/isdl.php).
-4. Build from PowerShell (adapt the compiler location):
+3. Close any running standalone copy. Build from PowerShell (adapt the compiler location):
 
    ```powershell
    .\build-installer.ps1 -ISCC 'C:\Tools\Inno Setup 7\ISCC.exe'
@@ -24,11 +21,13 @@ Packaging reads the compiled product version and checks it against the citation.
 The build requires the existing Qt source distribution at `QTDIR\..\Src`
 for runtime license texts. It rejects missing runtime files, mismatched
 standalone/Release executables, reparse points, and research/debug files.
-It creates a separate payload and does not modify the original `_standalone`.
-Use `-StandaloneDirectory` and `-OutputDirectory` to override the defaults.
+By default the script runs `deploy-runtime.ps1` into an isolated payload using
+the current Release EXE, Qt, VTK and Visual C++ runtimes. No existing standalone
+folder or manual deployment is required. `-StandaloneDirectory` optionally
+supplies a pre-deployed input. Use `-OutputDirectory` for a custom output path.
 Existing output directories must be empty; earlier releases are not overwritten.
 
-Outputs under `dist/installer/`:
+Outputs under `dist/release-<version>/` (or `dist/preview-<version>/` for previews):
 
 - `OCTview3R-<version>-windows-x64-setup.exe`
 - `OCTview3R-<version>-windows-x64-portable.zip`
@@ -36,6 +35,16 @@ Outputs under `dist/installer/`:
 - `SHA256SUMS.txt`
 - `payload/OCTview3R/`, including `BUILD-MANIFEST.json` with source commit,
   compiler version, and per-file hashes
+
+After a successful release build, both `OCTview3R\_standalone` and
+`OCTview3R\_standalone.zip` are staged, checked against the manifest and
+replaced together. The local ZIP keeps its `_standalone/` root; upload the
+versioned portable ZIP with its `OCTview3R/` root to GitHub. Previous local
+copies are kept in `dist/standalone-backup-<timestamp>-<id>/`. A failed
+swap rolls back the previous files. `-TestPackage` and `-AllowDirty` always
+skip refresh, as do ordinary builds. No command here publishes to GitHub.
+Run `.\tests\test-standalone-refresh.ps1` for an isolated replacement and
+rollback test; optionally pass `-ReleasePayload .\dist\release-<version>\payload\OCTview3R`.
 
 The payload also includes the README's interface and About screenshots so its
 image links work offline. These are illustrations, not loadable research data.

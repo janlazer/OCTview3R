@@ -6,6 +6,8 @@
 #include <vtkActor.h>
 #include <vtkColorTransferFunction.h>
 #include <vtkExtractVOI.h>
+#include <vtkGPUVolumeRayCastMapper.h>
+#include <vtkObjectFactory.h>
 #include <vtkImageAppendComponents.h>
 #include <vtkImageData.h>
 #include <vtkImageExtractComponents.h>
@@ -29,6 +31,30 @@
 #include <vtkVersion.h>
 
 #include <algorithm>
+
+namespace
+{
+// VTK 8.2 samples dependent RGBA textures as bytes / 255, but normally
+// stretches its opacity table over the observed fourth-channel range.
+// Match the table to the texture even after cropping away the darkest voxel.
+class ViewerVolumeMapper : public vtkSmartVolumeMapper
+{
+public:
+	static ViewerVolumeMapper* New();
+	vtkTypeMacro(ViewerVolumeMapper, vtkSmartVolumeMapper);
+
+	void Render(vtkRenderer* renderer, vtkVolume* volume) override
+	{
+		const int range = volume->GetProperty()->GetIndependentComponents()
+			? vtkGPUVolumeRayCastMapper::SCALAR : vtkGPUVolumeRayCastMapper::NATIVE;
+		for (auto* mapper : { GPUMapper, GPULowResMapper })
+			if (mapper)
+				mapper->SetScalarOpacityRangeType(range);
+		Superclass::Render(renderer, volume);
+	}
+};
+vtkStandardNewMacro(ViewerVolumeMapper);
+}
 
 DocumentModel::~DocumentModel() = default;
 
@@ -63,6 +89,7 @@ ImageData& DocumentModel::create()
 	document->transform = vtkSmartPointer<vtkTransform>::New();
 	document->luminance = vtkSmartPointer<vtkImageLuminance>::New();
 	document->rgbMaskThreshold = vtkSmartPointer<vtkImageThreshold>::New();
+	document->rgbRank = vtkSmartPointer<vtkImageShiftScale>::New();
 	document->rgbWindowLevel = vtkSmartPointer<vtkImageShiftScale>::New();
 	document->rgbMask = vtkSmartPointer<vtkImageMask>::New();
 	document->rgbaVolume =
@@ -74,10 +101,11 @@ ImageData& DocumentModel::create()
 	document->rgbComponents->ReleaseDataFlagOn();
 	document->luminance->ReleaseDataFlagOn();
 	document->rgbMaskThreshold->ReleaseDataFlagOn();
+	document->rgbRank->ReleaseDataFlagOn();
 	document->rgbWindowLevel->ReleaseDataFlagOn();
 	document->rgbMask->ReleaseDataFlagOn();
 	document->colorMap = vtkSmartPointer<vtkImageMapToColors>::New();
-	document->volumeMapper = vtkSmartPointer<vtkSmartVolumeMapper>::New();
+	document->volumeMapper = vtkSmartPointer<ViewerVolumeMapper>::New();
 	document->polyMapper = vtkSmartPointer<vtkPolyDataMapper>::New();
 	document->polyNormals = vtkSmartPointer<vtkPolyDataNormals>::New();
 	document->polyActor = vtkSmartPointer<vtkActor>::New();

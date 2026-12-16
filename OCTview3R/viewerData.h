@@ -54,6 +54,7 @@ struct ImageData
 	vtkSmartPointer<vtkTransform> transform;
 	vtkSmartPointer<vtkImageLuminance> luminance;
 	vtkSmartPointer<vtkImageThreshold> rgbMaskThreshold;
+	vtkSmartPointer<vtkImageShiftScale> rgbRank;
 	vtkSmartPointer<vtkImageShiftScale> rgbWindowLevel;
 	vtkSmartPointer<vtkImageMask> rgbMask;
 	vtkSmartPointer<vtkImageAppendComponents> rgbaVolume;
@@ -102,7 +103,7 @@ struct ImageData
 	QString colormapName = "Greyscale";
 	bool adjustColormap = true; ///< Stretch palette across thresholds, independent of window/level.
 	bool autoWindow = true; ///< Neutral full-source-range window; false uses manual width/level.
-	bool smoothOpacity = true; ///< Scalar opacity ramp; not used by the binary RGB alpha mask.
+	bool smoothOpacity = false; ///< Optional scalar intensity ramp; otherwise opacity is uniform per voxel.
 	bool zeroIsTransparent = true; ///< False for OCT dB data: 0 dB is a valid measurement, not black.
 	bool invertColormap = false;
 	bool renderRgb = false; ///< Effective only for input with at least three components.

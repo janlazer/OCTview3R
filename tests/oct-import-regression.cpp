@@ -155,13 +155,17 @@ void loaderAndPipeline()
     }
     data.dataFormat = DATA_TIFF;
     update();
-    near(data.volume->GetProperty()->GetScalarOpacityUnitDistance(), 1, "calibrated TIFF rendering is unchanged");
+    near(data.volume->GetProperty()->GetScalarOpacityUnitDistance(), 0.0025, "calibrated TIFF uses per-voxel opacity too");
     data.dataFormat = DATA_OCT;
+    near(data.opacityFun->GetValue(-10), 1, "negative dB is solid by default");
+    near(data.opacityFun->GetValue(0), 1, "zero dB is valid and solid by default");
+    data.smoothOpacity = true;
     update();
     near(data.opacityFun->GetValue(0), 20.0/29.0, "zero dB is not a transparent hole");
     near(data.opacityFun->GetValue(-10), 10.0/29.0, "negative dB keeps smooth opacity");
     data.currentMinThreshold = -5;
     update();
+    data.threshold->Update(); // The masked plane input is produced on demand.
     near(data.threshold->GetOutput()->GetScalarComponentAsDouble(0, 0, 0, 0), -21, "rejected dB uses out-of-range sentinel");
     near(data.opacityFun->GetValue(-21), 0, "dB sentinel is fully transparent");
     near(data.threshold->GetOutput()->GetScalarComponentAsDouble(0, 1, 0, 0), 0, "valid 0 dB preserved");

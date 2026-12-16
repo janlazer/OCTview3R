@@ -16,13 +16,17 @@ uses [Semantic Versioning](https://semver.org/).
   TIFF/RGB source-black transparency is unchanged.
 - Synthetic OCT import regression tests and local GPU/visual tests. Research
   `.oct` files are excluded from Git and binary payloads. Raw spectra are not reconstructed.
+- Clean release packaging refreshes the local `_standalone` folder and ZIP
+  from the verified installer payload, backing up the previous pair.
 
 ### Fixed
 
-- Normalize Thorlabs OCT Composite opacity to the smallest voxel spacing instead
-  of VTK's default one scene unit (normally 1 mm). Micrometre-spaced volumes no
-  longer become unintentionally translucent. Preserve user opacity, thresholds,
-  and the smooth ramp; leave TIFF/RGB, other blend modes and slice planes unchanged.
+- Apply uniform opacity by default and use the smallest voxel spacing for
+  Composite, including dependent RGB. Smooth opacity remains available for
+  grayscale. Black pixels on slice planes remain opaque.
+- Rank RGB MaxIP samples by luminance and keep thresholds consistent across crops.
+- Reuse volume inputs for common threshold and window changes. Commit Window
+  and Level drags on release instead of rendering every intermediate value.
 - Add GPU regression checks for background occlusion, coordinate-scale
   invariance, and OCT opacity/threshold controls rather than visibility alone.
 - Clip mesh faces against successive crop planes, even when no original vertex
