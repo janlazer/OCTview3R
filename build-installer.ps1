@@ -3,6 +3,7 @@ param(
     [string]$StandaloneDirectory = '',
     [string]$OutputDirectory = '',
     [string]$ISCC = '',
+    [switch]$IncludeFruitFly,
     [switch]$AllowDirty,
     [switch]$TestPackage
 )
@@ -11,6 +12,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = [IO.Path]::GetFullPath($PSScriptRoot)
 $isRelease = -not ($AllowDirty -or $TestPackage)
+if ($IncludeFruitFly -and -not $isRelease) {
+    throw 'Only clean release builds may include the separate fruit fly example.'
+}
 
 function Invoke-RepositoryGit {
     param([string[]]$Arguments)
@@ -119,8 +123,9 @@ New-Item -ItemType Directory -Path $docsDirectory -Force | Out-Null
 foreach ($name in @('architecture.md', 'developer-guide.md', 'public-release-checklist.md', 'history-cleanup.md', 'release-test.md')) {
     Copy-Item -LiteralPath (Join-Path $repositoryRoot "docs\$name") -Destination $docsDirectory
 }
-# Keep the README's two image links usable in offline release packages.
-foreach ($relativePath in @('paper\figures\octview3r-interface.png', 'docs\images\octview3r-about.png')) {
+# Include the illustrated data notes, but not the original TIFF, for offline use.
+foreach ($relativePath in @('paper\figures\octview3r-interface.png', 'docs\images\octview3r-about.png',
+    'paper\figures\fruit-fly-compare.png', 'OCTview3R\ImageData\README.md')) {
     $destination = Join-Path $payloadDirectory $relativePath
     New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repositoryRoot $relativePath) -Destination $destination
@@ -179,6 +184,11 @@ if ($isRelease) {
     $sourcePath = Join-Path $OutputDirectory $sourceName
     Invoke-RepositoryGit -Arguments @('archive', '--format=zip', "--prefix=OCTview3R-$version/", "--output=$sourcePath", $commit)
     $artifactNames += $sourceName
+    if ($IncludeFruitFly) {
+        $exampleName = "OCTview3R-$version-fruit-fly.zip"
+        & (Join-Path $repositoryRoot 'packaging\package-fruit-fly.ps1') -Destination (Join-Path $OutputDirectory $exampleName)
+        $artifactNames += $exampleName
+    }
 }
 $artifactNames | ForEach-Object {
     $hash = (Get-FileHash -LiteralPath (Join-Path $OutputDirectory $_) -Algorithm SHA256).Hash.ToLowerInvariant()

@@ -4,11 +4,9 @@ OCTview3R is a Windows desktop application for interactive visualization of
 volumetric image data and polygonal data sets. It is written in C++ and uses
 Qt for the user interface and VTK for data processing and 3D rendering.
 
-The repository contains the application sources, Qt Designer forms, icons,
-and a small collection of example data sets. The included TIFF volumes are
-OCT scans of an ordinary cherry purchased at a market and contain no human or
-clinical data. See [example-data provenance](OCTview3R/ImageData/README.md) for
-the exact example files and formats.
+Try the [example data](#example-data) to compare rendering modes. The source
+tree includes small cherry scans. A larger fruit fly OCT stack is packaged
+separately for v1.1.2 so it does not increase the size of a clone or install.
 
 ## Download for Windows
 
@@ -304,10 +302,32 @@ source links.
 
 ## Example data
 
-The TIFF stacks under `OCTview3R/ImageData` are OCT scans of a cherry. They
-are non-medical demonstration data and contain no human, patient, or animal
-subject information. Their provenance and exact file list are documented in
-[`OCTview3R/ImageData/README.md`](OCTview3R/ImageData/README.md).
+### Fruit fly: compare two views of the same volume
+
+![OCT of a fruit fly from the same angle: MaxIP highlights bright returns; Composite reveals the contours of the wing and body.](paper/figures/fruit-fly-compare.png)
+
+**A · MaxIP** selects the brightest accepted sample along each viewing ray.
+**B · Composite** blends samples from front to back. Follow the ridges on
+the wing to see how much detail a bright return can obscure in MaxIP.
+
+1. Once v1.1.2 is published, download `OCTview3R-1.1.2-fruit-fly.zip` (51 MiB) from
+   [GitHub Releases](https://github.com/janlazer/OCTview3R/releases). Extract
+   the TIFF and choose **Open Volume → Open File**.
+2. Select **Greyscale**, Min **30**, Max **255** and **Opacity 100%**.
+   Enable **Smooth opacity**, **Autoscale palette** and **Auto window**.
+3. Rotate the volume to see the wing, then switch from **MaxIP** to
+   **Composite** without moving the camera. The two panels above are
+   separate renders, not a split-screen mode.
+
+This 8-bit stack has 1,000 × 237 × 1,000 voxels and no physical calibration.
+Use voxel coordinates, not micrometres. See the [data notes](OCTview3R/ImageData/README.md)
+for the original filename, SHA-256 digest and camera settings.
+
+### Cherry: quick import checks
+
+The source tree includes 100 × 100 × 100 OCT scans of a market-bought cherry
+as 8-bit and 16-bit TIFF stacks and 8-bit RAW. See the
+[file list and RAW settings](OCTview3R/ImageData/README.md#cherry).
 
 VTK-family example files are intentionally not distributed in this
 repository. The application continues to support VTK, VTI, VTP, and VTR
@@ -376,7 +396,7 @@ OCTview3R/
   openpoly.cpp/.h/.ui    Polygonal-data import dialog
   OCTview3R.ui           Main Qt Designer form
   Resources/             Icons and color-map resources
-  ImageData/             Market-cherry TIFF/RAW examples and provenance notes
+  ImageData/             Cherry TIFF/RAW examples and fruit fly download notes
 ```
 
 ## Versioning and releases

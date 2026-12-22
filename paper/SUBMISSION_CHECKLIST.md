@@ -5,21 +5,19 @@ The prepared software release is not a JOSS submission or an acceptance claim.
 
 ## Current assessment
 
-The repository is still private. JOSS requires an openly accessible repository
-and more than six months of active public development. Private commit dates do
-not establish that public record. If public development started on 15 September
-2026, submission would be considered only after 15 March 2027, with the other
-criteria also satisfied. This is an eligibility boundary, not a guaranteed
-acceptance date. [Submission criteria](https://joss.readthedocs.io/en/latest/submitting.html)
+The repository is public. Private commit dates do not establish a record
+of public development. Verify the actual history and the current
+[submission criteria](https://joss.readthedocs.io/en/latest/submitting.html)
+before submitting. The v1.1.2 software release is still a draft.
 
 Already present in OCTview3R:
 
 - GPL-3.0-only license, author/citation metadata, CONTRIBUTING and SECURITY files.
-- A 1.1.0 Windows installer/portable packaging workflow, dependency notices,
+- A Windows installer/portable packaging workflow, dependency notices,
   checksums, installation tests, and documented build instructions.
-- 269 synthetic production-pipeline and Qt-control regression checks.
+- Regression checks for the production pipelines, volume rendering and Qt controls.
 - A roughly 1,700-word manuscript with the required sections, 21 references,
-  four figures, and an implementation-level architecture companion.
+  five figures, and an implementation-level architecture companion.
 - Documented historical lens-imaging use in Hahn's dissertation. The organoid
   workflow is identified as ongoing, not presented as a completed validation.
 - A GitHub Actions workflow for manuscript checks and an official JOSS-format
@@ -38,6 +36,8 @@ Already present in OCTview3R:
       happened, and identify the tools/models as accurately as the records allow.
 - [x] Jan Hahn confirmed on 15 September 2026 that he alone holds the dissertation
       rights and permits reuse of the selected figure.
+- [x] Jan Hahn approved the fruit fly OCT example and its paired renderings.
+      The caption identifies the lack of physical calibration.
 - [x] Jan Hahn approved public inclusion of the organoid concept and supplied
       an interface illustration on 1 October 2026, subsequently revised to show
       a grayscale volume with red surfaces and blue meshes. This does not verify
@@ -64,11 +64,12 @@ and acknowledgement of funding. [Paper format](https://joss.readthedocs.io/en/la
       his test is pending. The local packaging test is not that test.
 - [ ] Expand automated coverage of calibration, mesh imports, transformations,
       and mixed volume/geometry occlusion. Rendered-image baselines are currently
-      missing; the 269 assertions do not provide image-quality validation.
+      missing; the regression checks do not provide image-quality validation.
 - [ ] Add a reproducible C++/Qt/VTK CI environment. The paper workflow does not run
       the Windows application tests and must not be represented as software CI.
-- [ ] Provide a reproducible, shareable overlay example. Current bundled data
-      include non-medical market-cherry TIFF/RAW files. Deleted VTK exports and
+- [ ] Provide a reproducible, shareable overlay example. The bundled cherry
+      TIFF/RAW files and separate fruit fly TIFF illustrate volume rendering,
+      not a matched segmentation overlay. Deleted VTK exports and
       former PDF/text references are removed from the rewritten history. See the
       remaining [public-release checks](../docs/public-release-checklist.md).
 - [ ] Document real public bug reports, discussions, contributions, and releases

@@ -38,11 +38,22 @@ improves volume rendering, interactive controls, clipping and data import.
   before starting `OCTview3R.exe` inside the OCTview3R folder.
 - **OCTview3R-1.1.2-source.zip** — source snapshot of the commit recorded in
   the binary packages' `BUILD-MANIFEST.json`.
-- **SHA256SUMS.txt** — SHA-256 checksums for all three downloads.
+- **OCTview3R-1.1.2-fruit-fly.zip** — optional 8-bit fruit fly OCT stack
+  (1,000 × 237 × 1,000 voxels). The ZIP contains only the original TIFF.
+- **SHA256SUMS.txt** — SHA-256 checksums for all four downloads.
 
 The installer and portable ZIP bundle Qt 5.15.2, VTK 8.2, Qt plugins and the
 Visual C++/OpenMP runtime. They do not contain research scans. The source
 archive includes the documented market-cherry examples.
+
+## Try the fruit fly example
+
+Extract the example ZIP, open the TIFF via **Open Volume → Open File**,
+and compare **MaxIP** with **Composite**. Use **Greyscale**, Min **30**,
+Max **255**, **Opacity 100%**, **Smooth opacity**, **Auto window** and
+**Autoscale palette**. The TIFF has no physical calibration. See the
+[comparison and data notes](https://github.com/janlazer/OCTview3R/blob/main/OCTview3R/ImageData/README.md#fruit-fly)
+for the camera settings and extracted TIFF checksum.
 
 ## Requirements and verification
 
@@ -50,9 +61,9 @@ Windows 10/11 x64, an OpenGL-capable driver and enough RAM and VRAM for the
 selected data. Close OCTview3R before updating. **The installer is unsigned.**
 Verify the checksum and follow institutional IT policy.
 
-Local checks include layered grayscale/RGB rendering, a Thorlabs volume, a
-four-channel TIFF, synthetic mesh and RAW fixtures, and UI controls. The
-latest rendering checks used software OpenGL, not a hardware performance
+Local checks include layered grayscale/RGB rendering, a Thorlabs volume,
+the fruit fly TIFF, a four-channel TIFF, synthetic mesh and RAW fixtures,
+and UI controls. The latest rendering checks used software OpenGL, not a hardware performance
 benchmark. These checks do not replace independent testing on a clean PC
 or scientific validation. OCTview3R is for research, not clinical use.
 

@@ -20,7 +20,7 @@ affiliations:
     name: University Medical Center Hamburg-Eppendorf (UKE), Hamburg, Germany
   - index: 2
     name: Laser Zentrum Hannover e.V. (LZH), Hannover, Germany
-date: 2 October 2026
+date: 22 December 2026
 bibliography: paper.bib
 ---
 
@@ -61,8 +61,8 @@ display threshold must therefore not be confused with establishing a biological
 boundary.
 
 The intended users are researchers and engineers inspecting stored image
-stacks, fitted surfaces, and segmented regions. RAW, TIFF, JPEG, and VTK-family
-image inputs can be combined with geometry formats including VTK PolyData,
+stacks, fitted surfaces, and segmented regions. Reconstructed Thorlabs `.oct`
+volumes, RAW, TIFF, JPEG, and VTK images can be combined with VTK PolyData,
 VTP, STL, PLY, OBJ, and XYZ. Direct controls expose volume blending, geometric
 representation, opacity, colour, and spatial alignment without requiring users
 to assemble a visualization pipeline. The practical objective is traceable
@@ -103,15 +103,11 @@ segmentation geometry. Its dedicated interface combines volume appearance,
 object transformations, and associated slice-plane interaction; each plane
 follows its parent volume's transformation.
 
-An independent Qt/VTK application gives the research team direct control over
-interface and pipeline changes without requiring integration into a host
-application's extension architecture. This build-versus-contribute choice
-prioritizes a focused inspection workflow and local source-level customization,
-while retaining responsibility for maintaining the application and dependencies.
-The trade-off is reduced scope: there is no scripting interface, automated
-registration, distributed processing, or embedded segmentation. The viewer
-complements these platforms; no comparative stability, performance, or usability
-advantage is claimed.
+An independent Qt/VTK application lets the team change the interface and
+pipelines without adapting to a host application's extension architecture.
+The team maintains the dependencies. The viewer offers no scripting interface,
+automated registration, distributed processing, or embedded segmentation.
+We claim no comparative stability, performance, or usability advantage.
 
 # Software design
 
@@ -135,9 +131,10 @@ The scalar pipeline extracts a volume of interest, thresholds source values,
 and uses colour and opacity transfer functions for rendering. Transfer-function
 design determines which structures become visible [@kindlmann1998]. Accordingly,
 threshold limits, palette autoscaling, window/level, and opacity are separate
-controls. The default smooth opacity increases across the accepted intensity
-interval; a uniform-opacity alternative retains a hard threshold. Zero-valued
-voxels remain transparent. Palette autoscaling maps the selected interval onto
+controls. In v1.1.2, composite rendering assigns equal opacity to accepted
+voxels by default. Optional smooth opacity increases linearly across the
+accepted scalar interval. Zero-valued TIFF voxels are transparent, whereas
+zero is a valid intensity in Thorlabs dB data. Palette autoscaling maps the selected interval onto
 the colour map, while automatic windowing supplies a neutral full-source-range
 brightness mapping. Manual window/level changes do not redefine the threshold.
 These are display operations, not source-data edits.
@@ -150,6 +147,17 @@ the volume. Composite, additive, and intensity-projection modes are available.
 False-colour palettes aid exploration but can introduce perceptual emphasis
 [@crameri2020]; colours used to distinguish geometry in the interface screenshot
 are display choices, not a quantitative colour scale.
+
+The [fruit fly example](https://github.com/janlazer/OCTview3R/blob/main/OCTview3R/ImageData/README.md#fruit-fly)
+illustrates how blending changes the appearance of the same wing. Maximum
+intensity projection selects the brightest sample along each ray, whereas
+front-to-back compositing attenuates deeper contributions. Ridges appear
+more distinct in the composite view without changing the threshold.
+
+![Fruit fly OCT, 1,000 × 237 × 1,000 voxels. MaxIP (A) and Composite (B)
+share the same orthographic view, 8-bit intensity interval (30 to 255) and
+smooth opacity ramp from 0 to 100%. The TIFF lacks physical calibration;
+the views use voxel coordinates.](figures/fruit-fly-compare.png){ width=100% }
 
 ## Coordinates and joint rendering
 
@@ -176,16 +184,14 @@ mesh views are schematic, not experimental data.](figures/overlay-pipeline.png){
 
 ## Verification and limitations
 
-A synthetic regression harness exercises the production pipelines and Qt
-controls with 8-bit, 16-bit, and RGB volumes. Its 269 checks cover transfer
-functions, threshold behaviour, black-pixel handling, colour-mode transitions,
-and per-dataset state. A separate interface harness checks standalone Designer
-forms, control sizes and text fit at 100%, 150%, and 200% scaling, preserved
-dataset-colour styling, saved window layouts, and render-free VTK shutdown.
-These are numerical and interface regression checks, not a benchmark or a
-scientific rendered-image validation study. Windows memory checks can
-reject an RGB-to-grayscale conversion whose estimated working set exceeds
-available memory, but processing remains in-memory.
+Regression tests exercise the production pipelines and Qt controls with
+8-bit, 16-bit, and RGB volumes. Layered synthetic inputs distinguish MaxIP
+from compositing. The fruit fly TIFF also exercises import, threshold and
+window changes, and rendering in both modes. Interface tests cover Designer
+forms, text fit at three display scales, saved layouts, and VTK shutdown.
+These checks do not establish scientific accuracy or performance. Windows
+memory checks can reject large RGB-to-grayscale conversions, but processing
+remains in-memory.
 
 The current target is Windows x64 with Qt 5.15.2 and VTK 8.2. Portability,
 out-of-core data handling, full scene serialization, and automated image
@@ -233,10 +239,6 @@ arrows indicate repeated acquisitions for motion analysis.](figures/organoid-stu
 <!-- TODO before submission: add a publishable OCT/segmentation result image
 from the Organoid Paper and cite that manuscript when a stable bibliographic
 record is available. -->
-
-Version 1.1.0 packages this research lineage as a documented, versioned,
-GPL-3.0-licensed application prepared for public release. The organoid workflow
-remains an ongoing application, without quantitative results claimed here.
 
 # AI usage disclosure
 

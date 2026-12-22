@@ -1,14 +1,17 @@
-# Checks before changing repository visibility
+# Public release checks
 
-Status recorded on 15 September 2026. The repository and v1.1.0 release remain
-private/draft. This checklist is not a legal certification or a declaration
-that every file is cleared. Publication is a separate author decision.
+The repository is public. The v1.1.2 release is a separate draft. This
+checklist records individual decisions, not a declaration that every file
+is cleared for redistribution.
 
 ## Completed or confirmed
 
-- [x] Jan Hahn confirmed that the retained TIFF/RAW examples show an ordinary
+- [x] Jan Hahn confirmed that the bundled TIFF/RAW examples show an ordinary
       market-bought cherry. The exact files are listed in
       [example-data provenance](../OCTview3R/ImageData/README.md).
+- [x] Jan Hahn approved public distribution of the cropped fruit fly OCT
+      recording. Only the identified TIFF belongs in the separate example ZIP;
+      the manuscript and README share its rendered comparison.
 - [x] Jan Hahn confirmed that he alone holds the dissertation rights and permits
       reuse of the selected lens figure.
 - [x] Jan Hahn approved public inclusion of the organoid concept and supplied

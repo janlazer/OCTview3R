@@ -12,6 +12,8 @@ following days. No test result has been reported yet.
 - Windows version, graphics card/driver, RAM: pending
 - Installation without separately installed Qt/VTK: pending
 - Load the 8-bit and 16-bit cherry TIFF stacks: pending
+- Compare the separate fruit fly TIFF in MaxIP and Composite using the
+  [example settings](../OCTview3R/ImageData/README.md#reproduce-the-comparison): pending
 - Load a representative shareable PolyData file and check its OCT overlay: pending
 - Check thresholds, window/level, crop, plane movement and object transforms: pending
 - Close/reopen the viewer and uninstall: pending
@@ -78,3 +80,12 @@ The following checks passed on the development machine:
   were checked both times. The 349 viewer and 246 synthetic GPU checks passed
   against the installed libraries without developer paths. Uninstall preserved
   the synthetic user file. This does not constitute a clean-machine test.
+
+## Local fruit fly check - v1.1.2
+
+The production reader loaded the 1,000 × 237 × 1,000 single-channel TIFF
+with no calibrated axes. The volume regression harness passed 377 checks
+including the synthetic cases, window and threshold changes, and both blend
+modes using software OpenGL. The paired figure uses Min 30 and Smooth opacity;
+it is a visual example, not a benchmark, scientific validation or an
+independent installation test.

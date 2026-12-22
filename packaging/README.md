@@ -12,8 +12,16 @@ Supported systems are Windows 10/11 x64 with a suitable graphics driver.
 3. Close any running standalone copy. Build from PowerShell (adapt the compiler location):
 
    ```powershell
-   .\build-installer.ps1 -ISCC 'C:\Tools\Inno Setup 7\ISCC.exe'
+   .\build-installer.ps1 -ISCC 'C:\Tools\Inno Setup 7\ISCC.exe' -IncludeFruitFly
    ```
+
+For the full v1.1.2 draft, place the [approved original TIFF](../OCTview3R/ImageData/README.md#fruit-fly)
+in `OCTview3R/ImageData/` before using `-IncludeFruitFly`. The switch is
+optional for building the application. Omit it on a fresh checkout without
+the external dataset. Only clean releases can create the separate example
+ZIP. The script checks the TIFF's SHA-256 before packing and again from the
+ZIP, never scans the directory for other inputs, and adds the archive digest
+to `SHA256SUMS.txt`. A missing or changed TIFF stops that build.
 
 The About dialog and the Windows executable share `OCTview3R/applicationVersion.h`.
 Update that header, `CITATION.cff` and the matching release notes before building.
@@ -32,6 +40,7 @@ Outputs under `dist/release-<version>/` (or `dist/preview-<version>/` for previe
 - `OCTview3R-<version>-windows-x64-setup.exe`
 - `OCTview3R-<version>-windows-x64-portable.zip`
 - `OCTview3R-<version>-source.zip` (clean release builds only, from the manifest commit)
+- `OCTview3R-<version>-fruit-fly.zip` (only with `-IncludeFruitFly`)
 - `SHA256SUMS.txt`
 - `payload/OCTview3R/`, including `BUILD-MANIFEST.json` with source commit,
   compiler version, and per-file hashes
@@ -46,8 +55,9 @@ skip refresh, as do ordinary builds. No command here publishes to GitHub.
 Run `.\tests\test-standalone-refresh.ps1` for an isolated replacement and
 rollback test; optionally pass `-ReleasePayload .\dist\release-<version>\payload\OCTview3R`.
 
-The payload also includes the README's interface and About screenshots so its
-image links work offline. These are illustrations, not loadable research data.
+The payload includes the README's screenshots, fruit fly comparison and
+example-data notes for offline reading. The loadable fruit fly TIFF is never
+part of the source archive, runtime, standalone ZIP or installer.
 
 `-AllowDirty` permits local preview builds, not release publication.
 `-TestPackage` changes the installer AppId to isolate smoke-test registration.
@@ -100,11 +110,12 @@ probe files remain in a unique directory under `tmp/installer-smoke-*`.
 Before publication, verify that the packaged EXE matches the tested Release
 build, the manifest is clean, the tag identifies that source commit, and the
 checksums match. Create the GitHub release as a draft, upload the installer,
-portable ZIP, checksums, and the matching source archive, then publish only when
+portable ZIP, checksums, matching source archive and any example ZIP listed
+in the release notes, then publish only when
 all uploads succeed. Do not overwrite an existing published release's tag or
 assets. Do not change repository visibility as part of release packaging.
 
-Release notes should explain the two downloads, graphics/memory requirements,
+Release notes should explain the downloads, graphics/memory requirements,
 unsigned-installer warning, source and dependency-license links, and tests run.
 GitHub's automatic source archives do not contain runtime binaries. The Qt/VTK
 source links and redistributed license notices are in `THIRD_PARTY_NOTICES.md`.

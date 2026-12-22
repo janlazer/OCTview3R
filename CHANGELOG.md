@@ -7,6 +7,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- An optional fruit fly OCT example ZIP with a MaxIP/Composite comparison
+  and reproducible display settings. The scan is separate from the software.
 - Native Thorlabs `.oct` import for reconstructed float32 dB intensity volumes,
   with ZIP/ZIP64 Stored/Deflate streaming, CRC/metadata validation, memory checks,
   progress, correct ZXY-to-XYZ ordering, and intensity-object physical calibration.

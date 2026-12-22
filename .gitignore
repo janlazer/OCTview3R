@@ -73,6 +73,8 @@ __pycache__/
 /*.tif
 /*.tiff
 *.oct
+# Approved OCT example: distribute the original only in a separate release ZIP.
+/OCTview3R/ImageData/2022-09-08_Fruitfly_LSM02_0002_Mode3D_cropped.tif
 OCTview3R/ImageData/**/*.vtk
 OCTview3R/ImageData/**/*.vti
 OCTview3R/ImageData/**/*.vtp

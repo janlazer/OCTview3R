@@ -18,6 +18,9 @@ submission or acceptance.
   filter chains, units, transparency, memory handling, and verification limits
 - `figures/octview3r-interface.png`: current application screenshot, shared
   with the repository README so both use the same image
+- `figures/fruit-fly-compare.png`: paired MaxIP and Composite renders of
+  the same OCT volume, shared with the README. See the [example data notes](../OCTview3R/ImageData/README.md#fruit-fly)
+  for the optional v1.1.2 ZIP, TIFF checksum, camera and display settings.
 - `paper.pdf`: generated JOSS-format author-review PDF with the original
   DRAFT watermark (ignored by Git)
 - `figures/overlay-pipeline.png`: OCT/PolyData rendering architecture
@@ -50,10 +53,14 @@ The review PDF is only a layout aid. The authoritative submission source is
   Volume Rendering Software in C++ mit Qt und dem Visualization Toolkit
   (VTK)*. It documents the original Qt/VTK architecture, OCT motivation, volume
   rendering, variable planes, thresholds, and colour maps.
-- The current OCTview3R 1.1.0 implementation and repository documentation.
+- The OCTview3R 1.1.2 release candidate and repository documentation.
   This includes the grayscale/RGB volume paths, luminance-derived RGB alpha
   masking, independent palette autoscaling and window/level controls, smooth
-  scalar opacity, coordinate conventions, and the existing regression harness.
+  scalar opacity as an option, coordinate conventions, and the regression harness.
+- Jan Hahn approved public distribution of the fruit fly scan. The figure
+  was rendered from the original cropped TIFF with the OCTview3R pipeline
+  on software OpenGL. The file has no physical calibration. The two panels
+  compare rendering modes, not segmentation results or biological measurements.
 - The 1 October 2026 interface update: compact dark-only styling, independently
   previewable Designer forms, GUI checks at three display scales, and VTK
   shutdown checks. These interface tests are not scientific image validation.
@@ -94,8 +101,9 @@ See [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) for the dated readiness
 assessment, author decisions, public-development requirement, and submission
 route. A prepared GitHub software release is not a JOSS submission.
 Also complete the [public-release checks](../docs/public-release-checklist.md)
-before changing repository visibility. The ImageData examples are limited to
-documented cherry TIFF/RAW data; legacy PDF/text references have been removed.
+when adding data. The source tree includes the cherry TIFF/RAW examples;
+the fruit fly TIFF is a separate release asset. Neither is a matched
+organoid OCT/segmentation pair.
 
 - Confirm the author order and each author's current submission affiliation.
 - Add ORCIDs for Giovanno Möbes and Tammo Ripken if available.
